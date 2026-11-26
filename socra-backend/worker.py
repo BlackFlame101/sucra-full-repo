@@ -253,6 +253,7 @@ def remove_abandoned_uploads() -> None:
             retained = upload["status"] == "finished" and bool(client.table("documents").select("id")
                 .eq("id", upload["id"]).eq("storage_path", upload["storage_path"]).limit(1).execute().data)
             if not retained:
+                client.storage.from_("course-originals").remove([upload["storage_path"] + ".original"])
                 client.storage.from_("documents").remove([upload["storage_path"]])
             client.table("pdf_uploads").delete().eq("id", upload["id"]).execute()
         except Exception as exc:
@@ -267,6 +268,7 @@ def remove_deleted_pdf_objects() -> None:
         try:
             referenced = client.table("documents").select("id").eq("storage_path", path).limit(1).execute().data
             if not referenced:
+                client.storage.from_("course-originals").remove([path + ".original"])
                 client.storage.from_("documents").remove([path])
             client.table("deleted_pdf_objects").delete().eq("storage_path", path).execute()
         except Exception as exc:

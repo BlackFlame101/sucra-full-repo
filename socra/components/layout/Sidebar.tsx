@@ -111,7 +111,7 @@ export function Sidebar({
         {/* Resources Section */}
         <div className="py-3">
           <h3 className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-2">
-            Resources (PDFs)
+            Resources
           </h3>
           <div className="space-y-0.5">
             {documents.length === 0 ? (
@@ -120,13 +120,15 @@ export function Sidebar({
               </p>
             ) : (
               documents.map((doc) => (
-                <div
+                <a
+                  href={`/api/documents/view/${encodeURIComponent(doc.id)}?original=1`}
+                  target="_blank" rel="noopener noreferrer"
                   key={doc.id}
                   className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
                 >
                   <FileText className="h-3.5 w-3.5 shrink-0 text-tertiary/70" />
                   <span className="truncate text-xs">{doc.filename}</span>
-                </div>
+                </a>
               ))
             )}
           </div>

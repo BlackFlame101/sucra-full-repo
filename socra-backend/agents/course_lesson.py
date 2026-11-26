@@ -236,7 +236,7 @@ def fence_python_code(body: str) -> str:
     for match in _FENCE.finditer(body):
         pieces.extend((recover(body[start:match.start()]), match[0]))
         start = match.end()
-    return "".join([*pieces, recover(body[start:])]).strip()
+    return "".join([*pieces, recover(body[start:])])
 
 
 def lesson_mode(request: ExplainRequest) -> str:
@@ -357,12 +357,31 @@ _TEACH = {
 }
 
 
+def _numbered_script_outputs(source: str) -> tuple[int, ...]:
+    assignment = re.search(
+        r"(?is)\b[\w.-]+\.py\s+(?:qui\s+affiche|that\s+prints?)\s*:", source,
+    )
+    if not assignment:
+        return ()
+    numbers = []
+    for match in re.finditer(r"(?m)^ *([1-9]\d*)[.)](?=\s|$)", source[assignment.end():]):
+        number = int(match[1])
+        if number != len(numbers) + 1:
+            break
+        numbers.append(number)
+    return tuple(numbers)
+
+
 def _messages(request, mode, topics, indexed, outline, completed, *, recap=False):
     source_pages = sorted({page for topic in topics for page in topic.pages})
     if mode == "solutions":
         code_rule = (
             "Implementation is requested. Put every complete runnable solution in code_blocks as objects with "
-            "label, language and code; the server renders fenced blocks. Never put raw program lines in prose. "
+            "label, language and code; the server renders fenced blocks. Put one complete script per requested filename. "
+            "Never repeat the script in body. Implement every numbered requirement. When the source says the "
+            "script prints numbered results, use a print call for each result with a literal prefix such as "
+            "'1. Revenue' (an f-string with the same literal prefix also works). Answer follow-up questions "
+            "in the prose, including any requested comparison or interpretation. "
             "Each exercise needs complete runnable code, an explanation of the key lines, and expected output "
             "labelled as expected, not measured. Check that identifiers are spelled consistently and every "
             "referenced name is defined. If the course covers the technique, cite the TP page and the course "
@@ -745,6 +764,11 @@ def _validate(
         body = _normalize_topic_headings(body, topic)
         if mode == "solutions":
             body = _normalize_solution_body(body)
+            if any(block.language.strip().lower() in {"python", "py"} for block in draft.code_blocks):
+                body = _FENCE.sub(
+                    lambda block: "" if block[0].splitlines()[0].strip().lstrip("`~").lower() in {"python", "py"}
+                    else block[0], body,
+                ).strip()
         source = "\n".join(indexed.get(page, "") for page in topic.pages)
         worked = _worked_math(topic, indexed, language == "French") if mode in {"detailed", "exhaustive"} else ""
         if issue := _body_issue(body, mode, language, previous, source):
@@ -833,7 +857,7 @@ def _validate(
                 invalid = "empty_code"
                 break
             fenced = _fence_code(snippet, language_tag)
-            if snippet.strip() not in body and fenced not in body:
+            if not any(match[0].splitlines()[1:-1] == snippet.splitlines() for match in _FENCE.finditer(body)):
                 label = block.label.strip()
                 rendered.append((f"**{label}**\n\n" if label else "") + fenced)
         if invalid:
@@ -852,6 +876,35 @@ def _validate(
             if not _FENCE.search(body):
                 issues.append(f"{topic.id}:missing_code_block")
                 continue
+            assignment = "\n".join(indexed[page] for page in topic.pages)
+            if re.search(r"\b(?:[ée]crire|write|cr[ée]er|create|implement)\b[^.!?]{0,110}\b[\w.-]+\.py\b",
+                         assignment, re.I):
+                scripts = []
+                for block in _FENCE.finditer(body):
+                    lines = block[0].splitlines()
+                    code = "\n".join(lines[1:-1])
+                    if lines[0].strip().lstrip("`~").lower() in {"python", "py"} and _python_solution_ok(code):
+                        scripts.append(code)
+                if not scripts:
+                    issues.append(f"{topic.id}:missing_python_solution")
+                    continue
+                required = _numbered_script_outputs(assignment)
+                if required:
+                    covered = set()
+                    for statement in ast.walk(ast.parse(scripts[0])):
+                        if not (isinstance(statement, ast.Call) and isinstance(statement.func, ast.Name)
+                                and statement.func.id == "print" and statement.args):
+                            continue
+                        label = statement.args[0]
+                        if isinstance(label, ast.JoinedStr) and label.values:
+                            label = label.values[0]
+                        if isinstance(label, ast.Constant) and isinstance(label.value, str):
+                            if number := re.match(r"^\s*(\d+)[.)](?=\s|$)", label.value):
+                                covered.add(int(number[1]))
+                    missing = [str(number) for number in required if number not in covered]
+                    if missing:
+                        issues.append(f"{topic.id}:missing_script_outputs:{','.join(missing)}")
+                        continue
         previous.update(_normalized(_fold(part)) for part in re.split(r"\n\s*\n", body) if len(part.split()) >= 14)
         accepted[topic.id] = (body, sorted(pages))
     return accepted, issues

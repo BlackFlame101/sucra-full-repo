@@ -10,13 +10,14 @@ import { NoteEditor, type EditorHandle, type SelectionRequest, type Spelling } f
 import { notebookDraftKey, useNotebookAutosave } from "@/hooks/useNotebookAutosave"
 import { readNoteDocument } from "@/lib/notebook/document"
 import { notebookPdfFilename } from "@/lib/notebook/pdf-filename"
+import { notebookFormats, type NotebookFormat } from "@/lib/notebook/export-formats"
 import type { Note, NoteCourse, NoteDraft } from "@/lib/notebook/notes"
 
 export type NoteWorkspaceHandle = EditorHandle & { leave: () => Promise<boolean>; save: () => Promise<boolean> }
 
-type PdfSavePicker = (options: {
+type NoteSavePicker = (options: {
   suggestedName: string
-  types: { description: string; accept: { "application/pdf": string[] } }[]
+  types: { description: string; accept: Record<string, string[]> }[]
 }) => Promise<FileSystemFileHandle>
 
 function fromNote(note: Note): NoteDraft {
@@ -83,17 +84,17 @@ export function NoteWorkspace({ note, courses, onSaved, onDelete, onAsk, onSelec
   const updateContent = useCallback((content_json: NoteDraft["content_json"]) => update({ content_json }), [update])
   const save = useCallback(() => { void flush() }, [flush])
 
-  async function savePdf() {
-    const filename = notebookPdfFilename(draft.current.title)
-    const picker = (window as Window & { showSaveFilePicker?: PdfSavePicker }).showSaveFilePicker
+  async function saveExport(format: NotebookFormat) {
+    const filename = notebookPdfFilename(draft.current.title).replace(/\.pdf$/i, "." + format)
+    const picker = (window as Window & { showSaveFilePicker?: NoteSavePicker }).showSaveFilePicker
     setExporting(true)
     try {
       const handle = picker ? await picker.call(window, {
         suggestedName: filename,
-        types: [{ description: "PDF document", accept: { "application/pdf": [".pdf"] } }],
+        types: [{ description: notebookFormats[format].label, accept: { [notebookFormats[format].mime]: ["." + format] } }],
       }) : null
       if (!await flush()) throw new Error("Save your note before exporting it.")
-      const response = await fetch(`/api/notebook/${encodeURIComponent(note.id)}/pdf`)
+      const response = await fetch(`/api/notebook/${encodeURIComponent(note.id)}/pdf?format=${format}`)
       if (!response.ok) throw new Error(await response.text())
       const blob = await response.blob()
       if (handle) {
@@ -117,7 +118,7 @@ export function NoteWorkspace({ note, courses, onSaved, onDelete, onAsk, onSelec
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
-        toast.error(error instanceof Error ? error.message : "Could not save this PDF.")
+        toast.error(error instanceof Error ? error.message : "Could not export this note.")
       }
     } finally {
       setExporting(false)
@@ -156,9 +157,10 @@ export function NoteWorkspace({ note, courses, onSaved, onDelete, onAsk, onSelec
             <DropdownMenuItem onSelect={onAsk}>Ask Socra</DropdownMenuItem>
             <DropdownMenuItem disabled={!initialized} onSelect={() => update({ starred: !details.starred })}><Star />{details.starred ? "Unstar note" : "Star note"}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void flush()}>Save now</DropdownMenuItem>
-            <DropdownMenuItem disabled={!initialized || exporting} onSelect={() => void savePdf()}>
-              <Download />{exporting ? "Saving PDF…" : "Save as PDF"}
-            </DropdownMenuItem>
+            {(Object.keys(notebookFormats) as NotebookFormat[]).map(format =>
+              <DropdownMenuItem key={format} disabled={!initialized || exporting} onSelect={() => void saveExport(format)}>
+                <Download />Save as {notebookFormats[format].label}
+              </DropdownMenuItem>)}
             {(["auto", "en", "fr", "off"] as const).map((option) =>
               <DropdownMenuItem key={option} role="menuitemradio" aria-checked={spelling === option} onSelect={() => {
                 setSpelling(option)

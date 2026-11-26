@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import AsyncMock, patch
 
-from agents.correcteur import _bind_criterion_feedback, _normalize_category, _objective_correction, _parse_numeric_submission
+from agents.correcteur import grade_exercise, _bind_criterion_feedback, _normalize_category, _objective_correction, _parse_numeric_submission
 from agents.memoire import _apply_exercise_correction, _ensure_profile_shape
 
 
@@ -34,6 +35,32 @@ class CorrecteurTests(unittest.TestCase):
                 }]},
                 [{"criterion": "Defines the project goal", "points": 2}],
             )
+
+    def test_rejects_fractional_boolean_and_duplicate_marks(self):
+        rubric = [{"criterion": "Reasoning", "points": 3}]
+        item = {"criterion": "Reasoning", "awarded_points": 2, "feedback": "Good"}
+        for invalid in ([{**item, "awarded_points": 2.9}], [{**item, "awarded_points": True}], [item, item]):
+            with self.assertRaises(ValueError):
+                _bind_criterion_feedback({"criteria": invalid}, rubric)
+
+    def test_private_option_feedback_and_numeric_unit_diagnosis(self):
+        rubric = [{"criterion": "Answer", "points": 10}]
+        result = _objective_correction({"exercise_type": "multiple_choice", "rubric": rubric, "exercise_data": {
+            "choices": [{"id": "A", "text": "Median"}], "correct_choice": "B",
+            "choice_reasons": {"A": "The median describes the midpoint."}}}, "A", "en")
+        self.assertIn("midpoint", result.overall_feedback)
+        result = _objective_correction({"exercise_type": "numerical", "rubric": rubric, "exercise_data": {
+            "numeric_expression": "4", "numeric_unit": "ms"}}, "4 s", "en")
+        self.assertIn("within tolerance", result.overall_feedback)
+        self.assertIn("ms", result.overall_feedback)
+
+    def test_sql_execution_error_is_distinct_from_wrong_result(self):
+        exercise = {"exercise_type": "sql", "rubric": [{"criterion": "Query", "points": 10}],
+                    "exercise_data": {"sql_setup": ["CREATE TABLE t (n INTEGER)", "INSERT INTO t VALUES (1)"],
+                                      "sql_expected_columns": ["n"], "sql_expected_rows": [[1]]}}
+        for query, phrase in [("SELECT broken FROM t", "could not run"), ("SELECT n AS v FROM t", "columns"),
+                              ("SELECT n FROM t WHERE n = 3", "row count"), ("SELECT n+1 AS n FROM t", "values")]:
+            self.assertIn(phrase, _objective_correction(exercise, query, "en").overall_feedback)
 
     def test_category_alias_normalization(self) -> None:
         self.assertEqual(_normalize_category("fully correct"), "correct")
@@ -79,6 +106,25 @@ class CorrecteurTests(unittest.TestCase):
         evidence = updated["exercise_performance"][-1]
         self.assertEqual(evidence["total_score"], 9)
         self.assertEqual(evidence["criterion_feedback"][0]["criterion"], "Explains role")
+
+
+class CodeSubmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fenced_and_syntax_invalid_python_get_criterion_grading(self):
+        from models.schemas import CorrectionResult
+        rubric = [{"criterion": "Algorithm", "points": 6}, {"criterion": "Runnable", "points": 4}]
+        for code, valid in [("def double(x):\n    return 2*x", True), ("def double(x)\n    return 2*x", False)]:
+            submission = "```python\n" + code + "\n```"
+            grade = CorrectionResult(overall_feedback="Algorithm doubles the input.", next_step="Review syntax.",
+                error_category="correct" if valid else "partial", criterion_feedback=[
+                    {"criterion": item["criterion"], "possible_points": item["points"], "feedback": "Reviewed.",
+                     "awarded_points": item["points"] if valid or i == 0 else 0} for i,item in enumerate(rubric)])
+            with patch("agents.correcteur._grade_once", AsyncMock(return_value=grade)) as grader:
+                result = await grade_exercise({"exercise_record": {"id": "ex", "exercise_type": "code",
+                    "rubric": rubric}, "student_answer": submission, "session_id": "s", "user_id": "u", "course_id": "c"})
+            self.assertEqual(grader.await_args.kwargs["answer"], code)
+            self.assertEqual(bool(grader.await_args.kwargs["state"].get("submission_syntax_issue")), not valid)
+            self.assertEqual(result["total_score"], 10 if valid else 6)
+            self.assertEqual(result["answer"], submission)
 
 
 if __name__ == "__main__":

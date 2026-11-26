@@ -213,7 +213,7 @@ export default function DiagnosticPage() {
 
   const handleContinue = () => {
     const message = learningMode === "explain" && assistant ? `&message=${encodeURIComponent(assistant.id)}` : ""
-    const pdf = learningMode === "explain" && explainPdfId ? `&pdf=${encodeURIComponent(explainPdfId)}` : ""
+    const pdf = (learningMode === "explain" || learningMode === "exercise") && explainPdfId ? `&pdf=${encodeURIComponent(explainPdfId)}` : ""
     const format = learningMode === "explain" && explainFormat ? `&explainFormat=${explainFormat}` : ""
     router.push(`/dashboard/course/${courseId}/inquiry/${sessionId}?mode=${learningMode}${message}${pdf}${format}`)
   }
@@ -317,7 +317,7 @@ export default function DiagnosticPage() {
               Recover last request
             </Button>
           )}
-          {learningMode === "explain" && <ExplainPdfSelect documents={explainPdfs} value={explainPdfId} onChange={setSelectedPdfId} />}
+          {(learningMode === "explain" || learningMode === "exercise") && <ExplainPdfSelect documents={explainPdfs} value={explainPdfId} onChange={setSelectedPdfId} />}
           {learningMode === "explain" && <ExplainFormatSelect value={explainFormat} onChange={setExplainFormat} />}
           <PickingPanel
             topic={topic}

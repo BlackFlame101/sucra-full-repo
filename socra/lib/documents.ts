@@ -1,3 +1,15 @@
+export const COURSE_ORIGINAL_BUCKET = "course-originals"
+
+export function originalCourseMime(filename: string): string | undefined {
+  const extension = filename.split(".").pop()?.toLowerCase()
+  const types: Record<string, string> = {
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
+  }
+  return extension && Object.hasOwn(types, extension) ? types[extension] : undefined
+}
+
 export const MAX_PDF_BYTES = 50 * 1024 * 1024
 export const TUS_CHUNK_BYTES = 6 * 1024 * 1024
 

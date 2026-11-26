@@ -75,6 +75,7 @@ class GeneratedExercise(BaseModel):
     expected_answer: str = Field(min_length=1, max_length=4000)
     rubric: list[ExerciseRubricCriterion] = Field(min_length=1, max_length=6)
     common_mistakes: list[str] = Field(max_length=5)
+    choice_reasons: dict[str, str] = Field(default_factory=dict, max_length=6)
     choices: list[dict[str, str]] = Field(default_factory=list, max_length=6)
     correct_choice: str | None = None
     numeric_expression: str | None = Field(default=None, max_length=256)

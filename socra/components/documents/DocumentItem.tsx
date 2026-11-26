@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { requestPdfProcessing } from "@/lib/documents"
-import { PdfCitation } from "@/components/documents/PdfCitation"
+import { originalCourseMime } from "@/lib/documents"
 import type { Document } from "@/types"
 
 interface DocumentItemProps {
@@ -53,7 +53,9 @@ export function DocumentItem({ document, onDelete, onProcessingChange }: Documen
         <FileText className="h-4 w-4 text-tertiary" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium truncate"><PdfCitation documentId={document.id} filename={document.filename} page={1} /></p>
+        <p className="text-sm font-medium truncate"><a href={`/api/documents/view/${encodeURIComponent(document.id)}?original=1`}
+          target={originalCourseMime(document.filename) ? undefined : "_blank"} rel="noopener noreferrer"
+          className="text-secondary hover:underline">{document.filename}</a></p>
         <p className="text-xs text-muted-foreground">
           {document.page_count
             ? `${document.page_count} pages`

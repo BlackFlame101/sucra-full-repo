@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { createClient, createServiceClient } from "@/lib/supabase/server"
 import { protectDocumentKey, uuidPattern } from "@/lib/server/document-jobs"
-import { MAX_PDF_BYTES, TUS_CHUNK_BYTES } from "@/lib/documents"
+import { COURSE_ORIGINAL_BUCKET, originalCourseMime, MAX_PDF_BYTES, TUS_CHUNK_BYTES } from "@/lib/documents"
 
 const failure = (error: string, status: number) => NextResponse.json({ error }, { status })
 
@@ -75,9 +75,19 @@ export async function POST(request: Request) {
   if (data.state === "expired" || data.state === "cancelled") return failure("This upload expired or was cancelled. Select the file again.", 410)
   if (!data.path) return failure("Course or upload not found.", 404)
   if (data.state === "finished") return NextResponse.json({ stored: true })
-
+  let originalUrl: string | undefined
+  if (originalCourseMime(body.filename)) {
+    const originals = service.storage.from(COURSE_ORIGINAL_BUCKET)
+    const path = data.path + ".original"
+    const { data: original } = await originals.info(path)
+    if (!original) {
+      const { data: signedOriginal } = await originals.createSignedUploadUrl(path, { upsert: false })
+      if (!signedOriginal) return failure("Could not authorize the original file transfer.", 503)
+      originalUrl = signedOriginal.signedUrl
+    }
+  }
   const { data: info } = await bucket.info(data.path)
-  if (info) return NextResponse.json({ stored: true })
+  if (info) return NextResponse.json({ stored: true, originalUrl })
   const { data: signed, error: signError } = await bucket.createSignedUploadUrl(data.path, { upsert: false })
   if (signError || !signed) return failure("Could not authorize transfer to Storage. Retry shortly.", 503)
   const storage = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!)
@@ -85,7 +95,7 @@ export async function POST(request: Request) {
     storage.hostname = storage.hostname.replace(".supabase.co", ".storage.supabase.co")
   }
   return NextResponse.json({
-    path: data.path, signedUrl: signed.signedUrl, token: signed.token,
+    path: data.path, signedUrl: signed.signedUrl, token: signed.token, originalUrl,
     resumableUrl: body.size > TUS_CHUNK_BYTES ? new URL("/storage/v1/upload/resumable/sign", storage).href : undefined,
   })
 }

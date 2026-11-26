@@ -394,7 +394,7 @@ async def chat_ws(ws: WebSocket, session_id: str) -> None:
                 await emit("error", "Choose a valid explanation format.")
                 return
             fingerprint_fields.extend(["explain_format", explain_format])
-        if requested_mode == "explain" and payload.get("documentId") is not None:
+        if requested_mode in ("explain", "exercise") and action == "message" and not context and payload.get("documentId") is not None:
             try:
                 document_id = str(UUID(str(payload["documentId"])))
             except ValueError:

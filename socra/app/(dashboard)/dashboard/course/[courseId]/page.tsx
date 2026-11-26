@@ -264,7 +264,7 @@ export default function CourseDetailPage() {
             onClick={() => setUploadOpen(true)}
           >
             <Upload className="h-4 w-4" />
-            Upload PDF
+            Upload files
           </Button>
           <Button
             className="gap-2"
@@ -283,7 +283,7 @@ export default function CourseDetailPage() {
         <div className="lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
             <h2 className="uppercase text-xs tracking-widest font-medium text-muted-foreground">
-              Resources (PDFs)
+              Resources
             </h2>
             <Button
               variant="ghost"
@@ -344,7 +344,7 @@ export default function CourseDetailPage() {
             </h2>
             <div className="rounded-xl border border-border/50 bg-card/40 p-4">
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Upload your course PDFs, then start a new inquiry to begin a
+                Upload your course materials, then start a new inquiry to begin a
                 Socratic dialogue. The tutor will reference your specific
                 materials.
               </p>

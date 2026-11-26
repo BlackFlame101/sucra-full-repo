@@ -1,4 +1,4 @@
-import { TUS_CHUNK_BYTES } from "@/lib/documents"
+import { originalCourseMime, TUS_CHUNK_BYTES } from "@/lib/documents"
 
 export interface TransferState {
   resumableLocation?: string
@@ -8,6 +8,7 @@ export interface TransferState {
 
 interface Destination {
   stored?: boolean
+  originalUrl?: string
   path?: string
   signedUrl?: string
   token?: string
@@ -100,7 +101,7 @@ async function resumableUpload(file: File, destination: Required<Pick<Destinatio
 }
 
 export async function uploadPdf<T>(file: File, courseId: string, uploadId: string, state: TransferState,
-  signal: AbortSignal, onProgress: (stage: "preparing" | "uploading" | "finalizing", bytes: number) => void) {
+  signal: AbortSignal, onProgress: (stage: "preparing" | "uploading" | "finalizing", bytes: number) => void, original?: File) {
   onProgress("preparing", 0)
   if (!state.digest) {
     if (!(await file.slice(0, 1024).text()).includes("%PDF-")) throw new UploadError("This file has no PDF header.", 422)
@@ -111,8 +112,14 @@ export async function uploadPdf<T>(file: File, courseId: string, uploadId: strin
   try { googleApiKey = JSON.parse(localStorage.getItem("socra_api_keys") || "{}").google } catch { /* default key */ }
   if (!state.transferred) {
     const target = await uploadAction<Destination>({
-      action: "reserve", uploadId, courseId, filename: file.name, size: file.size, digest: state.digest,
+      action: "reserve", uploadId, courseId, filename: original?.name ?? file.name, size: file.size, digest: state.digest,
     }, signal)
+    if (original && target.originalUrl) {
+      onProgress("uploading", 0)
+      const response = await transfer("PUT", target.originalUrl,
+        { ...publicKey(), "Content-Type": originalCourseMime(original.name)!, "x-upsert": "false" }, original, signal)
+      if (!ok(response)) throw new UploadError("Storage rejected the original file (HTTP " + response.status + ").", response.status)
+    }
     if (!target.stored) {
       onProgress("uploading", 0)
       const progress = (bytes: number) => onProgress("uploading", bytes)

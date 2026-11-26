@@ -52,8 +52,8 @@ _LANGUAGE_INSTRUCTION = re.compile(
 _EXERCISE = r"(?:exercises?|exercices?|تمارين|التمارين|تمرين|التمرين)"
 _GUIDANCE = r"\b(?:hints?|guidance|indices|pistes|sans (?:repondre|resoudre)|how to (?:solve|answer)|comment (?:resoudre|repondre|faire)|تلميحات|طريقة الحل|دون الحل)\b"
 _SOLVE = (
-    r"\b(?:solve|work out|complete|solutions? (?:to|for)|corriges? (?:de|pour)|resous|resoudre|corrige|حل)\s+"
-    r"(?:(?:all(?: the)?|the|each|both|these|every|tous les|les|ces|chaque|l['’]|جميع|كل)\s*)?"
+    r"\b(?:solve|work out|complete|solutions? (?:to|for|de|des|pour)|corriges? (?:de|pour)|resous|resoudre|corrige|حل)\s+"
+    r"(?:(?:all(?: of)?(?: the)?|the|each(?: of the)?|both|these|every(?: single)?|tous les|les|ces|chaque|l['’]|جميع|كل)\s*)?"
     + _EXERCISE + r"\b"
 )
 _GRADED_SOLVE = r"\b(?:answer|solve|reponds?|repondre|حل)\s+(?:(?:all|each|the|aux|a|les|toutes les|كل)\s+)*(?:questions?|الاسئلة|السوال)\b"
@@ -175,7 +175,7 @@ def _task_profile(
 
     if brief:
         return ExplainTask("short_summary", detail, "general", language, single_sentence=bool(_ONE_SENTENCE.search(text)))
-    if (breadth and procedural and (_has(_LAB_OBJECT, text) or not coding)
+    if not solve and (breadth and procedural and (_has(_LAB_OBJECT, text) or not coding)
             or _has(_LAB_OBJECT, text) and _has(r"\b(?:walk me through|step by step|pas a pas|خطوة بخطوة)\b", text)):
         return ExplainTask("lab_walkthrough", detail, "procedure", language, worked)
     if worked and (explicit_exercise or solve):
@@ -365,7 +365,7 @@ def resolve_explain_request(
             detail = "exhaustive"
         return ExplainRequest("summarize" if intent.intent == "summary" and not exhaustive and format_override != "full_document" else "explain",
                               detail, "chapter", task, intent, int(boundary[2]), closing_recap=bool(recap))
-    if (action and action[1] in {"resous", "resoudre", "solve"} and not _has(_GUIDANCE, text)
+    if (task.intent not in _SOLVE_MODES and action and action[1] in {"resous", "resoudre", "solve"} and not _has(_GUIDANCE, text)
             and (_has(r"\b(?:td|travaux diriges|exercise sheet)\b", text)
                  or intent.document_kind == "exercise_sheet")):
         return ExplainRequest("solve", detail, "td", task, intent)

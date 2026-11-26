@@ -238,7 +238,7 @@ export function ChatPanel({
               <SelectItem value="explain">Explain a topic</SelectItem>
             </SelectContent>
           </Select>
-          {learningMode === "explain" && <ExplainPdfSelect documents={explainPdfs} value={explainPdfId} onChange={onExplainPdfChange} />}
+          {(learningMode === "explain" || learningMode === "exercise") && <ExplainPdfSelect documents={explainPdfs} value={explainPdfId} onChange={onExplainPdfChange} />}
           {learningMode === "explain" && onExplainFormatChange &&
             <ExplainFormatSelect value={explainFormat} onChange={onExplainFormatChange} />}
           <Button

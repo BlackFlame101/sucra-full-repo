@@ -3,7 +3,6 @@
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { BookOpen, FileText, Search, Bookmark, Trash2, ExternalLink } from "lucide-react"
-import { pdfPageUrl } from "@/components/documents/PdfCitation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -101,7 +100,7 @@ export default function LibraryPage() {
       {showingDocuments && <section>
         <div className="mb-4 flex items-center justify-between"><h2 className="font-serif text-2xl">Documents</h2><span className="text-xs text-muted-foreground">{documents.length}</span></div>
         {documents.length ? <div className="grid gap-3 md:grid-cols-2">{documents.map((document) =>
-          <a key={document.id} href={pdfPageUrl(document.id, 1)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-xl border border-border/60 bg-card/50 p-4 transition hover:border-secondary/40">
+          <a key={document.id} href={`/api/documents/view/${encodeURIComponent(document.id)}?original=1`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-xl border border-border/60 bg-card/50 p-4 transition hover:border-secondary/40">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-tertiary/10"><FileText className="h-5 w-5 text-tertiary" /></span>
             <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{document.filename}</span><span className="mt-1 block text-xs text-muted-foreground">{document.course_name} · {document.page_count ? `${document.page_count} pages` : "Processing"}</span></span>
             <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />

@@ -50,7 +50,8 @@ export function ExerciseFeedbackCard({
                   {item.awarded_points} / {item.possible_points}
                 </span>
               </div>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.feedback}</p>
+              {item.feedback.trim() !== correction.overall_feedback.trim() &&
+                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.feedback}</p>}
             </li>
           ))}
         </ul>

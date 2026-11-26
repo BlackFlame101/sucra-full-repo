@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from api.websocket import _authenticate_exercise_request, _display_message
 from agents.exercise_generator import (
     GENERATOR_PROMPT,
+    _practice_chunks,
     _bind_citations_to_sources,
     _is_duplicate_question,
     _latest_exercise_scope,
@@ -214,3 +215,33 @@ class ExerciseFlowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScopedExerciseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_part_is_bounded_before_ranking(self):
+        doc = {"id": "tp", "filename": "Spark.pdf"}
+        rows = [{"id": str(i), "document_id": "tp", "content": content, "page_number": i} for i, content in
+                enumerate(["Title", "Partie 1 – RDD", "RDD transformations", "Partie 2 – more RDD"], 1)]
+        with (
+            patch("agents.exercise_generator.course_documents", AsyncMock(return_value=[doc])),
+            patch("agents.exercise_generator.document_inventory_chunks", AsyncMock(return_value=(rows, "full_document"))),
+            patch("agents.exercise_generator.load_explain_course_map", AsyncMock(return_value=[])),
+        ):
+            chunks, document = await _practice_chunks("course", "owner", "tp", "Partie 1", "short_answer")
+            self.assertEqual(document, "tp")
+            self.assertEqual({r["page_number"] for r in chunks}, {2,3})
+            with self.assertRaises(ValueError):
+                await _practice_chunks("course", "owner", "tp", "Partie 9", "short_answer")
+
+    async def test_follow_up_uses_previous_verified_scope(self):
+        from agents.exercise_generator import generate_verified_exercise
+        recent = [{"concept": "Partitions", "prompt": "What is a partition?",
+                   "practice_scope": {"document_id": "tp", "request": "Ask me about Partie 1"}}]
+        with (
+            patch("agents.exercise_generator.get_recent_exercise_prompts", return_value=recent),
+            patch("agents.exercise_generator._practice_chunks", AsyncMock(return_value=([], "tp"))) as fetch,
+            self.assertRaisesRegex(ValueError, "No matching course material"),
+        ):
+            await generate_verified_exercise({"user_id": "u", "session_id": "s", "course_id": "c",
+                                             "student_message": "Generate another question"})
+        fetch.assert_awaited_once_with("c", "u", "tp", "Ask me about Partie 1", "short_answer")

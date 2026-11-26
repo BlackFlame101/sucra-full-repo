@@ -372,7 +372,7 @@ export function useSocraChat(opts: UseSocraChatOpts): UseSocraChatReturn {
     if (!message) return
     const display = displayText?.trim() ? displayText.trim().slice(0, 500) : message
     startTurn({ message, ...(displayText?.trim() ? { displayText: display } : {}), mode, ...(notebook ? { notebook } : {}),
-      ...(mode === "explain" && !notebook && !continuation && documentId ? { documentId } : {}),
+      ...((mode === "explain" || mode === "exercise") && !notebook && !continuation && documentId ? { documentId } : {}),
       ...(mode === "explain" && !notebook && !continuation && explainFormat ? { explainFormat } : {}),
       ...(continuation ? { continueCourseFrom: continuation.from } : {}) }, display, continuation?.requestId)
   }, [startTurn])

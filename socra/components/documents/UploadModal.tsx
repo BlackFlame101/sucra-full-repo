@@ -15,6 +15,8 @@ import { MAX_PDF_BYTES } from "@/lib/documents"
 import { Progress } from "@/components/ui/progress"
 import { discardPdfUpload, uploadInParallel, uploadPdf, UploadError, type TransferState } from "@/lib/pdf/direct-upload"
 
+import { toCoursePdf } from "@/lib/pdf/course-import"
+
 interface UploadModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -28,6 +30,7 @@ interface QueuedFile {
   file: File
   status: FileStatus
   id: string
+  converted?: File
   retryable?: boolean
   bytes?: number
   error?: string
@@ -40,9 +43,9 @@ function formatFileSize(bytes: number): string {
 }
 
 function validateFile(file: File): string | null {
-  if (file.type !== "application/pdf" && !(file.type === "" && /\.pdf$/i.test(file.name))) return "Only PDF files are accepted."
-  if (file.size < 1) return "Choose a PDF that is not empty."
-  if (file.size > MAX_PDF_BYTES) return "This PDF exceeds the file size limit."
+  if (!/\.(pdf|docx|pptx|png|jpe?g|webp)$/i.test(file.name)) return "Choose a PDF, Word document, PowerPoint, or image."
+  if (file.size < 1) return "Choose a file that is not empty."
+  if (file.size > MAX_PDF_BYTES) return "This file exceeds the file size limit."
   return null
 }
 
@@ -112,14 +115,18 @@ export function UploadModal({
       setFiles((previous) => previous.map((file) => file.id === id ? { ...file, ...change } : file))
     let completed = false
     try {
-      await uploadInParallel(pending, async ({ id, file }) => {
+      await uploadInParallel(pending, async ({ id, file, converted }) => {
         const controller = new AbortController()
         controllers.current.set(id, controller)
         const state = transfers.current.get(id) ?? {}
         transfers.current.set(id, state)
         try {
-          await uploadPdf(file, courseId, id, state, controller.signal,
-            (stage, bytes) => update(id, { status: stage, bytes }))
+          update(id, { status: "preparing" })
+          const pdf = converted ?? await toCoursePdf(file, controller.signal)
+          if (pdf.size > MAX_PDF_BYTES) throw new UploadError("The converted file exceeds the size limit.", 422)
+          update(id, { converted: pdf })
+          await uploadPdf(pdf, courseId, id, state, controller.signal,
+            (stage, bytes) => update(id, { status: stage, bytes }), pdf === file ? undefined : file)
           update(id, { status: "done", bytes: file.size })
           transfers.current.delete(id)
           completed = true
@@ -184,15 +191,15 @@ export function UploadModal({
                 <Upload className="h-5 w-5 text-muted-foreground" />
               </div>
               <p className="font-serif text-sm italic text-muted-foreground mb-1">
-                Drop your syllabus or PDFs here
+                Drop PDFs, Word documents, slides, or images here
               </p>
               <p className="text-xs text-muted-foreground/60 uppercase tracking-wider">
-                Up to two transfers at a time. PDFs must contain searchable text.
+                Word, PowerPoint, and images are imported as searchable PDFs.
               </p>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,application/pdf"
+                accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp"
                 multiple
                 onChange={handleInputChange}
                 className="hidden"
@@ -220,7 +227,7 @@ export function UploadModal({
                       </div>
                     ) : qf.status === "preparing" || qf.status === "finalizing" || qf.status === "paused" ? (
                       <p role="status" className="text-xs text-muted-foreground">
-                        {qf.status === "preparing" ? "Preparing PDF." : qf.status === "finalizing" ? "Checking stored PDF." : "Upload paused."}
+                        {qf.status === "preparing" ? "Preparing document." : qf.status === "finalizing" ? "Checking stored PDF." : "Upload paused."}
                       </p>
                     ) : qf.status === "done" ? (
                       <p className="text-xs text-secondary">

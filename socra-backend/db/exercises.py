@@ -13,7 +13,7 @@ def get_recent_exercise_prompts(
     bounded_limit = max(1, min(limit, 20))
     result = (
         get_supabase().table("exercises")
-        .select("concept, prompt, exercise_type, citations")
+        .select("concept, prompt, exercise_type, citations, practice_scope:exercise_data->practice_scope")
         .eq("session_id", session_id)
         .eq("course_id", course_id)
         .eq("user_id", user_id)
@@ -28,6 +28,7 @@ def get_recent_exercise_prompts(
             "prompt": str(row.get("prompt") or ""),
             "exercise_type": str(row.get("exercise_type") or ""),
             "citations": row.get("citations") or [],
+            "practice_scope": row.get("practice_scope") or {},
         }
         for row in (result.data or [])
         if row.get("prompt")

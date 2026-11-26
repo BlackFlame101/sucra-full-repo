@@ -83,6 +83,7 @@ class RetrievalEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             "choices": [{"id": key, "text": value} for key, value in zip("ABCD", (
                 "Only rows with a match", "Every left row", "Only right-side rows", "No rows"
             ))],
+            "choice_reasons": dict.fromkeys("ABCD", "Candidate justification for verifier review."),
             "correct_choice": "A", "expected_answer": "Only rows with a match",
             "rubric": [{"criterion": "Selects the correct option", "points": 10}], "common_mistakes": [],
         }

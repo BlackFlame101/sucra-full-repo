@@ -1,0 +1,11 @@
+**
+!socra/
+!socra/package.json
+!socra/package-lock.json
+!socra/scripts/
+!socra/scripts/extract-pdf.mjs
+!socra-backend/
+!socra-backend/**
+socra-backend/**/.*
+socra-backend/**/__pycache__/
+socra-backend/tests/

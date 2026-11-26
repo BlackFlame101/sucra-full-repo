@@ -486,6 +486,55 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("```python", accepted["ex6"][0])
         self.assertNotIn("unexpected_link_or_heading", "".join(issues))
 
+    def test_partial_numbered_script_is_rejected_and_typed_script_wins(self):
+        targets = [Topic("ex6", "Exercice 6", (14,), 1)]
+        indexed = {14: "Écrire ex6_ventes.py qui affiche :\n1. Le chiffre d’affaires.\n\n2. Les meilleurs produits."}
+        code = 'print("1. CA", ca)'
+        draft = {"id": "ex6", "body": BODY + "\nNon couvert par le cours.\n\n```python\nprint(99)\n```",
+                 "citations": [], "code_blocks": [{"label": "ex6_ventes.py", "language": "python", "code": code}]}
+        self.assertEqual(_validate(response([draft]), targets, indexed, "solutions", "French", set())[1],
+                         ["ex6:missing_script_outputs:2"])
+        draft["code_blocks"][0]["code"] += '\nprint(f"2. Products {products}")'
+        accepted, issues = _validate(response([draft]), targets, indexed, "solutions", "French", set())
+        self.assertEqual(issues, [])
+        self.assertEqual(accepted["ex6"][0].count("```python"), 1)
+
+    def test_rdd_script_request_rejects_launch_command_without_implementation(self):
+        target = [Topic("ex2", "Exercice 2", (9,), 1)]
+        indexed = {9: "Écrire ex2_top_mots.py, qui reçoit deux paramètres sur la ligne de commande"}
+        draft = {"id": "ex2", "body": BODY + "\nNon couvert par le cours.",
+                 "citations": [], "code_blocks": [
+                     {"label": "Commande", "language": "bash", "code": "python ex2_top_mots.py data 3"}]}
+        def validate():
+            return _validate(response([draft]), target, indexed, "solutions", "French", set())
+        self.assertIn("ex2:missing_python_solution", validate()[1])
+        script = "def top(counts, n):\n    return counts.takeOrdered(n, key=lambda pair: -pair[1])"
+        draft["code_blocks"].append({"label": "ex2_top_mots.py", "language": "python", "code": script})
+        accepted, issues = validate()
+        self.assertEqual(issues, [])
+        self.assertIn("```python\n" + script + "\n```", accepted["ex2"][0])
+
+    async def test_every_exercise_uses_owned_solution_inventory_in_both_formats(self):
+        pages = [f"Exercice {i} : Écrire ex{i}_rdd.py" for i in range(1, 7)]
+        chunks = [{"id": str(i), "page_number": i, "content": page} for i, page in enumerate(pages, 1)]
+        with (
+            patch.object(explicateur, "course_documents", AsyncMock(return_value=[DOC])),
+            patch.object(explicateur, "load_owned_explain_pages", AsyncMock(return_value=pages)),
+            patch.object(explicateur, "load_explain_course_map", AsyncMock(return_value=[])),
+            patch.object(explicateur, "document_inventory_chunks", AsyncMock(return_value=(chunks, "full_document"))),
+            patch.object(explicateur, "generate_course_lesson", AsyncMock(return_value=SimpleNamespace(
+                markdown="# Solutions", status="unreviewed", attempts=3, missing=()))) as generate,
+        ):
+            for fmt in (None, "focused", "full_document"):
+                for prompt in ("give solution to every exercice", "Résous tous les exercices du TD pas à pas"):
+                    await explicateur.run_explicateur({"mode": "explain", "student_message": prompt,
+                        "course_id": "course", "user_id": "owner", "explain_document_id": DOC["id"], "explain_format": fmt})
+                    args = generate.await_args.args
+                    self.assertEqual(lesson_mode(args[4]), "solutions")
+                    self.assertEqual([t.id for t in lesson_outline(args[0], args[1], args[3], args[4])],
+                                     [f"ex{i}" for i in range(1, 7)])
+                    generate.reset_mock()
+
     def test_solution_normalization_preserves_code_and_rejects_external_links(self):
         body = (
             "### Méthode\n\n" + BODY + "\n\nNon couvert par le cours. "
@@ -524,7 +573,7 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         def solution(topic, *, code=True, broken=False):
             extra = '\nprint("hello"\nvalue = 1\nprint(value)' if broken else ""
             record = {
-                "id": topic.id, "body": BODY + " Solution non couvert par le cours." + extra,
+                "id": topic.id, "body": topic.title + ". " + BODY + " Solution non couvert par le cours." + extra,
                 "citations": [{"page": topic.pages[0], "quote": SOURCE}],
             }
             if code:
@@ -551,6 +600,20 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         packets = [json.loads(call.args[0][1].content) for call in llm.bind.return_value.ainvoke.await_args_list]
         self.assertEqual([len(packet["targets"]) for packet in packets], [2, 2, 2])
         self.assertIn("Implementation is requested", llm.bind.return_value.ainvoke.await_args_list[0].args[0][0].content)
+
+        responses = []
+        for group in groups:
+            payload = response([solution(topic, code=topic.title != "Exercice 4") for topic in group])
+            responses.append(payload)
+            if any(topic.title == "Exercice 4" for topic in group):
+                responses.append(response([solution(topic, code=False) for topic in group if topic.title == "Exercice 4"]))
+        llm.bind.return_value.ainvoke = AsyncMock(side_effect=responses)
+        with patch("agents.course_lesson.get_chat_llm", return_value=llm):
+            incomplete = await generate_course_lesson(
+                DOC, pages, indexed, [], request, model=None, provider="google", api_key=None,
+                request_id="offline", deadline=asyncio.get_running_loop().time() + 20,
+            )
+        self.assertEqual(incomplete.missing, ("Exercice 4",))
 
     async def test_single_exercise_generation_filters_the_inventory(self):
         pages = [f"Exercice {index} : Tâche {index}\n{SOURCE}" for index in range(1, 7)]
@@ -608,18 +671,6 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Exercice 1", result.markdown)
         self.assertIn("Sections incomplètes", result.markdown)
         self.assertEqual(llm.bind.return_value.ainvoke.await_count, 2)
-
-        responses = []
-        for group in groups:
-            payload = response([solution(topic, code=topic.title != "Exercice 4") for topic in group])
-            responses.extend((payload, payload))
-        llm.bind.return_value.ainvoke = AsyncMock(side_effect=responses)
-        with patch("agents.course_lesson.get_chat_llm", return_value=llm):
-            incomplete = await generate_course_lesson(
-                DOC, pages, indexed, [], request, model=None, provider="google", api_key=None,
-                request_id="offline", deadline=asyncio.get_running_loop().time() + 20,
-            )
-        self.assertEqual(incomplete.missing, ("Exercice 4",))
 
     async def test_full_document_solve_reaches_lesson_generator(self):
         pages = [f"Exercice {index} : Tâche {index}\n{SOURCE}" for index in range(1, 7)]

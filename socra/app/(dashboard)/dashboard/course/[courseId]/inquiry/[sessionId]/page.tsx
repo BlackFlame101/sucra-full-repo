@@ -436,6 +436,7 @@ export default function InquiryPage() {
     sendMessage({
       text: "Generate another question. Keep the scope of my most recent specific request for exercise questions, if any; do not infer a narrower scope from the previous exercise's generated concept. Avoid repeating recent questions.",
       displayText: "Generate another question",
+      documentId: explainPdfId,
       mode: "exercise",
       ...(notebookId ? { notebook: { id: notebookId, action: "quiz" } as const } : {}),
     })

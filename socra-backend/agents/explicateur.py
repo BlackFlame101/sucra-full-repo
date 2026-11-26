@@ -1423,6 +1423,10 @@ async def _run_explicateur(state: SocraState, metrics: _ExplainMetrics) -> Socra
         report = await _solve_spark_part(state, topic, request, metrics)
         if report is not None:
             return report
+    if (not prior_part and state.get("user_id") and request.scope == "exercises"
+            and request.depth == "exhaustive" and not re.search(
+                r"\b(?:except|excluding|skip|sauf|exclure|hors)\b", topic, re.I)):
+        return await _teach_course(state, topic, request, metrics)
     if (not prior_part and (os.getenv("EXPLAIN_COURSE_LESSONS") == "1" or state.get("explain_format") == "full_document")
             and (request.action in {"explain", "summarize"}
                  or (request.action == "solve" and state.get("explain_format") == "full_document"
