@@ -36,6 +36,8 @@ class SocketTests(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(os.environ, {
+            "EXPLAIN_INTENT_PLANS": "0",
+            "EXPLAIN_DOCUMENT_INVENTORY": "0", "EXPLAIN_COVERAGE_CHECK": "0",
             "EXPLAIN_TASK_MODES": "0", "EXPLAIN_MULTI_EXERCISE_BATCHING": "0",
         }))
         app = FastAPI()

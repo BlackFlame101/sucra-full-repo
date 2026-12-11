@@ -1,5 +1,6 @@
 "use client"
 
+import { ProviderNotice } from "@/components/ProviderNotice"
 import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -14,6 +15,8 @@ export interface CourseContextMaterial {
   status: string | null
   indexStatus?: string
   processing?: boolean
+  indexError?: string | null
+  summaryError?: string | null
   ocrRequired?: boolean
   summary: { title: string; summary: string; page_start: number; page_end: number } | null
   sections: Array<{ title: string; summary: string; pageStart: number; pageEnd: number }>
@@ -103,6 +106,8 @@ export function ContextPanel({
                             : "Course Map unavailable."}
                       </p>
                     )}
+                    {material.indexError && <ProviderNotice stage="Indexing" message={material.indexError} />}
+                    {material.summaryError && <ProviderNotice stage="Course Map" message={material.summaryError} />}
                     {!material.processing && onProcessingChange && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {material.ocrRequired && (

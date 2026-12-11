@@ -221,6 +221,7 @@ test("PDF citations sign only an owned source and open its exact page", async ()
   const auth = { id: "owner" }
   let document = null
   const route = load("app/api/documents/view/[id]/route.ts", {
+    "@/lib/documents": load("lib/documents.ts", {}),
     "@/lib/server/document-jobs": { ownedDocument: async (_, requested, owner) => {
       assert.equal(requested, id)
       assert.equal(owner, auth.id)

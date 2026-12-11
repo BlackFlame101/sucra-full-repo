@@ -26,6 +26,7 @@ def resolve_google_model(model: str | None) -> str:
 
 
 class Settings(BaseModel):
+    exam_queue: str = Field(default_factory=lambda: os.getenv("SOCRA_EXAM_QUEUE", "").strip())
     supabase_url: str = Field(default_factory=lambda: os.environ["SUPABASE_URL"])
     supabase_service_role_key: str = Field(
         default_factory=lambda: os.environ["SUPABASE_SERVICE_ROLE_KEY"]

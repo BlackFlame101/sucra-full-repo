@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { toast } from "sonner"
-import { Bell, LogOut, Settings, User as UserIcon, HelpCircle, Menu } from "lucide-react"
+import { LogOut, Settings, User as UserIcon, HelpCircle, Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
@@ -169,23 +169,6 @@ export function DashboardNavbar({ user }: { user: NavUser }) {
         {/* Right Section */}
         <div className="ml-auto flex items-center gap-1">
           <ThemeToggle />
-
-          {/* Notifications (placeholder) */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="relative h-9 w-9 text-muted-foreground hover:text-foreground"
-              >
-                <Bell className="h-4 w-4" />
-                <span className="sr-only">Notifications</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>No new notifications</p>
-            </TooltipContent>
-          </Tooltip>
 
           {/* User Avatar Dropdown */}
           <DropdownMenu>

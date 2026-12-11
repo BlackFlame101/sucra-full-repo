@@ -1,5 +1,6 @@
 "use client"
 
+import { ProviderNotice } from "@/components/ProviderNotice"
 import { useState } from "react"
 import { toast } from "sonner"
 import { FileText, Trash2, MoreVertical } from "lucide-react"
@@ -67,9 +68,9 @@ export function DocumentItem({ document, onDelete, onProcessingChange }: Documen
           {document.index_stage && ` · ${document.index_stage}`}
           {summaryLabel && ` · ${summaryLabel}`}
         </p>
-        {document.processing_error && <p className="text-xs text-destructive">{document.processing_error}</p>}
+        {document.processing_error && <ProviderNotice stage="Indexing" message={document.processing_error} />}
         {needsOcr && !document.index_stage && <p className="text-xs text-muted-foreground">OCR may take a few minutes. Text recognition runs locally, and indexing uses your Gemini embedding quota.</p>}
-        {document.summary_error && <p className="text-xs text-destructive">{document.summary_error}</p>}
+        {document.summary_error && <ProviderNotice stage="Course Map" message={document.summary_error} />}
       </div>
       <div>
         <DropdownMenu>

@@ -54,6 +54,7 @@ interface ChatPanelProps {
   explanation: PublicExplanation | null
   onDiscussExplanation: (question: string) => void
   onContinueCourse: (from: string, requestId: string, label: string) => void
+  onContinueExercises: (text: string, documentId: string) => void
   onSaveExplanationToLibrary: (explanation: PublicExplanation, messageId: string) => void
   explanationOwnerId?: string
   onCaptureResponse: (target: CaptureTarget) => void
@@ -100,6 +101,7 @@ export function ChatPanel({
   explanation,
   onDiscussExplanation,
   onContinueCourse,
+  onContinueExercises,
   onSaveExplanationToLibrary,
   explanationOwnerId,
   onCaptureResponse,
@@ -279,6 +281,7 @@ export function ChatPanel({
               const messageExercise = metadata?.exercise as PublicExercise | undefined
               const messageCorrection = metadata?.correction as PublicCorrection | undefined
               const messageExplanation = metadata?.explanation as PublicExplanation | undefined
+              const remaining = metadata?.remaining_exercises as { numbers: string[]; document_id: string; datasets: string[] } | undefined
               const courseProgress = messageExplanation?.course_progress
               const previousParts = courseProgress?.generated_parts?.flatMap(({ part, request_id }) => {
                 const messageId = request_id && courseMessages.get(request_id)
@@ -314,6 +317,12 @@ export function ChatPanel({
                     notebookCapture={captureAction} disabled={status !== "ready"} />}
                   {!messageExplanation && captureAction && <Button type="button" variant="ghost" size="sm"
                     className="self-start text-muted-foreground" {...captureAction}><NotebookPen />Save to Notebook</Button>}
+                  {remaining?.numbers?.length && <Button type="button" variant="outline" className="self-start"
+                    disabled={status !== "ready"} onClick={() => {
+                      const prefix = language === "fr" ? "Résous les exercices " : "Solve exercises "
+                      const files = remaining.datasets?.length ? " using " + remaining.datasets.join(", ") : ""
+                      onContinueExercises(prefix + remaining.numbers.join(", ") + files, remaining.document_id)
+                    }}>{language === "fr" ? "Continuer les exercices restants" : "Continue remaining exercises"}</Button>}
                 </div>
               )
             }}

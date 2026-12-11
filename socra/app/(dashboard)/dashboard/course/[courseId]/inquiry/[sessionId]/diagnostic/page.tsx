@@ -16,6 +16,7 @@
  * If the session already has messages, we redirect straight to /inquiry.
  */
 
+import { ProviderNotice, isProviderIssue } from "@/components/ProviderNotice"
 import { useEffect, useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
@@ -29,17 +30,12 @@ import {
   MessageCircleQuestionMark,
   PanelsTopLeft,
   Sparkles,
-  Settings,
-  TriangleAlert,
 } from "lucide-react"
 import { toast } from "sonner"
 import { useSocraChat } from "@/hooks/useSocraChat"
 import { TutorMessage } from "@/components/chat/TutorMessage"
-import { ExplainFormatSelect, ExplainPdfSelect } from "@/components/chat/ExplainPdfSelect"
 
 import { Button } from "@/components/ui/button"
-import { SettingsDialog } from "@/components/settings/SettingsDialog"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -51,6 +47,37 @@ import type { ExplainFormat, LearningMode } from "@/lib/socra-ws"
 
 
 type Phase = "picking" | "thinking" | "diagnosed" | "ready" | "error"
+
+function InquiryChoices<T extends string>({ label, name, options, value, onChange }: {
+  label: string
+  name: string
+  options: { value: T; label: string }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => (
+          <label key={option.value} className="relative max-w-full cursor-pointer">
+            <input
+              type="radio"
+              className="peer sr-only"
+              name={name}
+              value={option.value}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+            />
+            <span className="block min-h-10 rounded-lg border border-border/60 bg-card/40 px-3 py-2 text-sm [overflow-wrap:anywhere] transition-colors hover:border-secondary/40 peer-checked:border-secondary peer-checked:bg-secondary/10 peer-checked:ring-1 peer-checked:ring-secondary/40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-secondary">
+              {option.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
 
 const learningModes: Array<{
   id: LearningMode
@@ -102,7 +129,6 @@ export default function DiagnosticPage() {
   const [modeResultReady, setModeResultReady] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [apiKeyIssue, setApiKeyIssue] = useState<{ code: string; message: string } | null>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const { getActiveConfig } = useUserSettings()
   const { messages, status, progress, sendMessage, regenerate, stop, interrupted } = useSocraChat({
     sessionId, courseId, language, llmConfig: getActiveConfig(), recoverInterrupted: true,
@@ -111,7 +137,7 @@ export default function DiagnosticPage() {
     onExplanation: () => setModeResultReady(true),
     onError: (failure) => {
       const code = (failure as Error & { code?: string }).code
-      setApiKeyIssue(code?.startsWith("API_") ? { code, message: failure.message } : null)
+      setApiKeyIssue(code && isProviderIssue(code) ? { code, message: failure.message } : null)
       setErrorMessage(failure.message)
       setPhase("error")
     },
@@ -265,13 +291,13 @@ export default function DiagnosticPage() {
       {/* Picking viewPhase */}
       {viewPhase === "picking" && (
         <div className="space-y-5">
-          <div className="max-w-xs space-y-2">
-            <label className="text-sm font-medium" htmlFor="inquiry-language">Response language</label>
-            <Select value={language} onValueChange={(value) => setLanguage(value as "fr" | "en")}>
-              <SelectTrigger id="inquiry-language" aria-label="Response language"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="fr">Français</SelectItem><SelectItem value="en">English</SelectItem></SelectContent>
-            </Select>
-          </div>
+          <InquiryChoices<"fr" | "en">
+            label="Response language"
+            name="inquiry-language"
+            options={[{ value: "fr", label: "Français" }, { value: "en", label: "English" }]}
+            value={language}
+            onChange={setLanguage}
+          />
           <div>
             <p className="mb-3 text-sm font-medium">Choose how you want to study</p>
             <div role="group" aria-label="Learning mode" className="grid gap-3 md:grid-cols-3">
@@ -317,8 +343,31 @@ export default function DiagnosticPage() {
               Recover last request
             </Button>
           )}
-          {(learningMode === "explain" || learningMode === "exercise") && <ExplainPdfSelect documents={explainPdfs} value={explainPdfId} onChange={setSelectedPdfId} />}
-          {learningMode === "explain" && <ExplainFormatSelect value={explainFormat} onChange={setExplainFormat} />}
+          {(learningMode === "explain" || learningMode === "exercise") && explainPdfs.length > 0 && (
+            <InquiryChoices
+              label="PDF source"
+              name="inquiry-pdf"
+              options={[
+                { value: "", label: "Automatic PDF source" },
+                ...explainPdfs.map(({ id, filename }) => ({ value: id, label: filename })),
+              ]}
+              value={explainPdfId}
+              onChange={setSelectedPdfId}
+            />
+          )}
+          {learningMode === "explain" && (
+            <InquiryChoices<ExplainFormat | "auto">
+              label="Explanation depth"
+              name="inquiry-depth"
+              options={[
+                { value: "auto", label: "Automatic depth" },
+                { value: "focused", label: "Focused explanation" },
+                { value: "full_document", label: "Full PDF report" },
+              ]}
+              value={explainFormat ?? "auto"}
+              onChange={(format) => setExplainFormat(format === "auto" ? undefined : format)}
+            />
+          )}
           <PickingPanel
             topic={topic}
             onTopicChange={setTopic}
@@ -389,11 +438,7 @@ export default function DiagnosticPage() {
                     : "Diagnostic could not complete"}
               </h3>
               {apiKeyIssue ? (
-                <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                  <TriangleAlert className="h-5 w-5 shrink-0 text-amber-600" />
-                  <div className="flex-1"><p className="font-medium text-foreground">{apiKeyIssue.code === "API_KEY_QUOTA_EXCEEDED" ? "AI API key usage limit reached" : apiKeyIssue.code === "API_KEY_INVALID" ? "AI API key was rejected" : apiKeyIssue.code === "API_RATE_LIMITED" ? "AI provider is rate-limiting requests" : "AI API key access problem"}</p><p className="mt-1 text-muted-foreground">{apiKeyIssue.message}</p></div>
-                  <Button size="sm" onClick={() => setSettingsOpen(true)}><Settings className="mr-2 h-4 w-4" />Open Settings</Button>
-                </div>
+                <ProviderNotice {...apiKeyIssue} />
               ) : (
                 <p className="text-sm text-muted-foreground">{errorMessage || "Generation stopped. Retry to continue."}</p>
               )}
@@ -416,7 +461,6 @@ export default function DiagnosticPage() {
           </div>
         </div>
       )}
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} onSaved={() => setApiKeyIssue(null)} />
     </div>
   )
 }

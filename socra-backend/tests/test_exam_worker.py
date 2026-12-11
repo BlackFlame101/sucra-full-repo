@@ -5,7 +5,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from api.routes.exams import _public_exam
-from exam_worker import grade_exam, prepare_exam, process_exam_job
+from exam_worker import grade_exam, plan_exam, prepare_exam, process_exam_job
+from agents.exercise_generator import _check_python_exam_key
 
 JOB = {"id": "job", "exam_id": "exam", "kind": "generation", "attempts": 1, "encrypted_key": None,
        "options": {"difficulty": "beginner", "language": "en", "provider": "groq",
@@ -16,6 +17,28 @@ EXAM = {"id": "exam", "course_id": "course", "user_id": "owner", "session_id": "
 
 
 class ExamWorkerTests(unittest.IsolatedAsyncioTestCase):
+    def test_six_question_plans_preserve_choices_and_cover_chapter(self):
+        sections = [{"title": f"Topic {n}"} for n in range(12)]
+        for level in ("beginner", "intermediate", "advanced"):
+            for kinds in (["multiple_choice"], ["multiple_choice", "short_answer", "code"]):
+                plan = plan_exam({**EXAM, "question_count": 6},
+                                 {"difficulty": level, "exercise_types": kinds}, sections)
+                self.assertEqual(len(plan), 6)
+                self.assertEqual(plan[0]["scopes"][0], "Topic 0")
+                self.assertEqual(plan[-1]["scopes"][0], "Topic 11")
+                for kind in kinds:
+                    skills = [slot["skill"] for slot in plan if slot["type"] == kind]
+                    self.assertEqual(len(skills), 6 // len(kinds))
+                    self.assertGreater(len(set(skills)), 1)
+
+    def test_python_completion_key_respects_imports_inside_function(self):
+        starter = "import secrets\ndef equal(a, b):\n    return ____(a, b)"
+        _check_python_exam_key(starter, ["secrets.compare_digest"], [[]])
+        with self.assertRaisesRegex(ValueError, "undefined name compare_digest"):
+            _check_python_exam_key(starter, ["secrets.compare_digest"], [["compare_digest"]])
+        _check_python_exam_key("from secrets import compare_digest\n" + starter,
+                               ["secrets.compare_digest"], [["compare_digest"]])
+
     async def test_restart_skips_saved_slot_and_parallel_work_preserves_slot_type(self):
         peak, active, started = 0, 0, []
         saved = {}

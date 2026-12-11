@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import ast
 import logging
 import re
 import asyncio
@@ -56,6 +57,63 @@ def _code_completion_answers(answer: str, expected_count: int) -> list[str]:
     return []
 
 
+def _python_completion_matches(submitted: str, reference: str, prompt: str) -> bool:
+    try:
+        actual, expected = (ast.parse(value, mode="eval").body for value in (submitted, reference))
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+
+    def signature(node: ast.AST) -> str:
+        return ast.dump(node, include_attributes=False)
+
+    if signature(actual) == signature(expected):
+        return True
+
+    # These PySpark patterns permit incidental values only when the question
+    # leaves them open. No student expression is evaluated.
+    def normalize(node: ast.AST) -> str:
+        for call in ast.walk(node):
+            if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+                continue
+            target = ast.unparse(call.func.value)
+            if (target == "joblib" and call.func.attr == "load" and not call.args
+                    and len(call.keywords) == 1 and call.keywords[0].arg == "filename"):
+                call.args = [call.keywords[0].value]
+                call.keywords = []
+            if (target == "SparkSession.builder" and call.func.attr == "appName"
+                    and len(call.args) == 1 and isinstance(call.args[0], ast.Constant)
+                    and isinstance(call.args[0].value, str) and call.args[0].value.strip()
+                    and not call.keywords and not re.search(r"appName|nom.*application|application name|[\"'«»`]", prompt, re.I)):
+                call.args[0] = ast.Constant("")
+            if (target == "sc" and call.func.attr == "parallelize" and 1 <= len(call.args) <= 2
+                    and not call.keywords and not re.search(r"\d|partition|[\"'«»`]", prompt, re.I)):
+                rows = call.args[0]
+                if (isinstance(rows, (ast.List, ast.Tuple)) and rows.elts and all(
+                    isinstance(row, ast.Tuple) and len(row.elts) == 3
+                    and all(isinstance(value, ast.Constant) and type(value.value) is kind
+                            for value, kind in zip(row.elts, (int, str, int)))
+                    for row in rows.elts
+                ) and (len(call.args) == 1 or (
+                    isinstance(call.args[1], ast.Constant) and type(call.args[1].value) is int
+                    and call.args[1].value > 0
+                ))):
+                    call.args = [ast.Constant(None)]
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "map" and len(node.args) == 1 and isinstance(node.args[0], ast.Lambda)):
+            transform = node.args[0]
+            args = transform.args
+            if (len(args.args) == 1 and not (args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg
+                                             or args.defaults)):
+                name = args.args[0].arg
+                args.args[0].arg = "$row_parameter"
+                for part in ast.walk(transform.body):
+                    if isinstance(part, ast.Name) and part.id == name:
+                        part.id = "$row_parameter"
+        return signature(node)
+
+    return normalize(actual) == normalize(expected)
+
+
 def _objective_correction(exercise: dict[str, Any], answer: str, language: str) -> CorrectionResult | None:
     exercise_type = exercise.get("exercise_type", "short_answer")
     data = exercise.get("exercise_data") or {}
@@ -87,7 +145,12 @@ def _objective_correction(exercise: dict[str, Any], answer: str, language: str) 
             valid = {_normalize_code_completion(str(expected))}
             valid.update(_normalize_code_completion(str(value)) for value in accepted if isinstance(accepted, list))
             submitted = submitted_answers[index] if index < len(submitted_answers) else ""
-            matched.append(_normalize_code_completion(submitted) in valid)
+            submitted = _normalize_code_completion(submitted)
+            matched.append(submitted in valid or (
+                str(data.get("code_language") or "").casefold() in {"python", "py", "pyspark"}
+                and any(_python_completion_matches(submitted, reference, str(exercise.get("prompt") or ""))
+                        for reference in valid)
+            ))
 
         points = [int(item.get("points") or 0) for item in rubric]
         criterion_feedback = []

@@ -149,11 +149,14 @@ def _qcm_ordinals(text: str) -> tuple[int, ...]:
         if not scope.groups():
             return FIRST_FIVE
         first, last = map(int, scope.groups())
-        return tuple(range(first, last + 1)) if 1 <= first <= last <= ALL_QUESTIONS[-1] else ()
+        return tuple(range(first, last + 1)) if 1 <= first <= last <= 999 else ()
     if _QCM_ALL.search(text) and not _has(r"\b(?:q\s*\d+|questions?\s+\d+)\b", text):
         remainder = _QCM_ALL.sub("", text)
         if not _has(r"\b\d+\s+(?:qcm )?questions?\b", remainder):
             return ALL_QUESTIONS
+    single = re.findall(r"\b(?:q\s*|question\s+)([1-9]\d{0,2})\b", text)
+    if len(single) == 1:
+        return (int(single[0]),)
     if _has(r"\b(?:q\s*\d+|questions?\s+\d+|\d+\s+questions?)\b", text):
         return ()
     return ALL_QUESTIONS

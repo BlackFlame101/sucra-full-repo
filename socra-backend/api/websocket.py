@@ -659,7 +659,7 @@ async def chat_ws(ws: WebSocket, session_id: str) -> None:
             if provider_code:
                 await emit("error", {
                     "code": provider_code,
-                    "message": provider_error_message(provider_code),
+                    "message": provider_error_message(provider_code, exc),
                 })
             else:
                 await emit("error", "The tutor could not complete this request. Try again or narrow the topic.")
@@ -695,6 +695,8 @@ async def chat_ws(ws: WebSocket, session_id: str) -> None:
             elif final_state.get("course_lesson_text"):
                 text = final_state["course_lesson_text"]
                 metadata["course_lesson_status"] = final_state["course_lesson_status"]
+                if remaining := final_state.get("remaining_exercises"):
+                    metadata["remaining_exercises"] = remaining
                 if sources := final_state.get("explain_sources"):
                     metadata["explain_sources"] = sources
             elif final_state.get("explain_manifest_text"):

@@ -18,6 +18,7 @@ from agents import explicateur
 from agents import llm
 from agents.explicateur import _bind_sources, _normalize_explanation_payload
 from agents.explain_tasks import classify_explain_task, task_prompt
+from agents.spark_code_checks import spark_code_issues
 from models.schemas import GeneratedExplanation
 
 SOURCE = {
@@ -33,6 +34,36 @@ TP_REQUEST = (
     "with every install of any application and every code that i need and every command i need to run "
     "and everything i need to do for each screen shot detailed at the end of the file as well"
 )
+
+
+class FocusedDatasetTests(unittest.IsolatedAsyncioTestCase):
+    def test_static_checks_catch_spark_benchmark_failures(self):
+        for code in (
+            'print(f"{duration -= start:.4f}")',
+            "from pyspark.sql import functions as sf\nsf.op_sub(1, df.remise)",
+            'df.explain(mode="physical")',
+            "df.explain(truncate=False)",
+        ):
+            with self.subTest(code=code):
+                self.assertTrue(spark_code_issues(code))
+        self.assertEqual(spark_code_issues(
+            'df.explain(mode="simple")\ndf.show(truncate=False)\nvalue = 1 - F.col("remise")'
+        ), [])
+
+    async def test_rabat_question_loads_named_upload_header_not_similar_file(self):
+        dataset = {"id": "sales", "filename": "ventes.csv"}
+        header = {"id": "header", "page_number": 1,
+                  "content": "vente_id,date_vente,client_id,produit_id,categorie,region,quantite,prix_unitaire,remise"}
+        with patch.object(explicateur, "load_reference_chunks", AsyncMock(return_value=[
+            {"id": "later", "page_number": 27, "content": "sample rows"}, header,
+        ])) as load:
+            result = await explicateur._named_dataset_headers(
+                "Solve Q3 through Q5 using the uploaded ventes.csv. Can we filter for Rabat?",
+                "course", "owner", [SOURCE | {"filename": "TP3.1_Plan_Execution.pdf"},
+                                    {"id": "other", "filename": "old-ventes.csv"}, dataset],
+            )
+        load.assert_awaited_once_with("course", "owner", (dataset,))
+        self.assertEqual(result, [header])
 
 
 class ExplainTaskTests(unittest.TestCase):
@@ -293,6 +324,8 @@ class SectionCitationTests(unittest.TestCase):
 class ExplanationRoutingTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict(explicateur.os.environ, {
+            "EXPLAIN_INTENT_PLANS": "0",
+            "EXPLAIN_DOCUMENT_INVENTORY": "0", "EXPLAIN_COVERAGE_CHECK": "0",
             "EXPLAIN_TASK_MODES": "0", "EXPLAIN_MULTI_EXERCISE_BATCHING": "0",
         }))
         self.retrieve = AsyncMock(return_value=[{**SOURCE, "content": OUTLINE}])

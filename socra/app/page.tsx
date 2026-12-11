@@ -3,7 +3,6 @@ import {
   Hero,
   Features,
   ModernScholar,
-  ContactCTA,
   Footer,
 } from "@/components/landing"
 
@@ -15,7 +14,6 @@ export default function Home() {
         <Hero />
         <Features />
         <ModernScholar />
-        <ContactCTA />
       </main>
       <Footer />
     </div>

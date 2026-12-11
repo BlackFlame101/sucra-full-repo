@@ -3,13 +3,12 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { Search, Bell, User } from "lucide-react"
+import { Search, User } from "lucide-react"
 
 const navLinks = [
   { label: "Home", href: "#hero", sectionId: "hero" },
   { label: "Methodology", href: "#features", sectionId: "features" },
   { label: "Curriculum", href: "#modern-scholar", sectionId: "modern-scholar" },
-  { label: "Contact", href: "#contact", sectionId: "contact" },
 ]
 
 export function Navbar() {
@@ -23,7 +22,7 @@ export function Navbar() {
       const isAtBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 100
 
       if (isAtBottom) {
-        setActiveSection("contact")
+        setActiveSection(navLinks[navLinks.length - 1].sectionId)
         return
       }
 
@@ -80,10 +79,6 @@ export function Navbar() {
           <Button variant="ghost" size="icon" className="hidden md:inline-flex">
             <Search className="h-4 w-4" />
             <span className="sr-only">Search</span>
-          </Button>
-          <Button variant="ghost" size="icon" className="hidden md:inline-flex">
-            <Bell className="h-4 w-4" />
-            <span className="sr-only">Notifications</span>
           </Button>
           <Button variant="ghost" size="icon" asChild>
             <Link href="/login">

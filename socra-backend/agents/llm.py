@@ -78,23 +78,23 @@ def provider_error_code(exc: BaseException) -> str | None:
     seen: set[int] = set()
     current: BaseException | None = exc
     groq_json_output_rejected = False
+    provider_request_failed = False
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         status = getattr(current, "status_code", None) or getattr(current, "code", None) or getattr(current, "status", None)
+        provider_request_failed |= type(current).__module__.startswith(("google.genai.errors", "groq."))
         body = getattr(current, "body", None)
         text = f"{current} {body}".lower()
         if "groqjsonoutputerror" in text or "json_validate_failed" in text:
             groq_json_output_rejected = True
-        if any(marker in text for marker in (
-            "insufficient_quota", "resource_exhausted", "quota exceeded",
-        )):
+        if any(marker in text for marker in ("insufficient_quota", "daily quota", "per day", "perday", "billing hard limit", "limit: 0")):
             return "API_KEY_QUOTA_EXCEEDED"
         if status == 429 or any(marker in text for marker in (
-            "rate_limit_exceeded", "rate limit", "too many requests",
+            "rate_limit_exceeded", "rate limit", "too many requests", "resource_exhausted",
         )):
             return "API_RATE_LIMITED"
         if status == 401 or any(marker in text for marker in (
-            "invalid_api_key", "invalid api key", "incorrect api key",
+            "invalid_api_key", "api_key_invalid", "api key not valid", "invalid api key", "incorrect api key",
             "authentication error", "unauthorized",
         )):
             return "API_KEY_INVALID"
@@ -102,21 +102,42 @@ def provider_error_code(exc: BaseException) -> str | None:
             "permission denied", "insufficient permission", "not authorized to access",
         )):
             return "API_KEY_ACCESS_DENIED"
+        if status == 404 and "model" in text:
+            return "MODEL_UNAVAILABLE"
+        if "quota exceeded" in text:
+            return "API_KEY_QUOTA_EXCEEDED"
         current = current.__cause__ or current.__context__
     if groq_json_output_rejected:
         return "GROQ_STRUCTURED_OUTPUT_FAILED"
+    if is_transient_provider_error(exc):
+        return "PROVIDER_UNAVAILABLE"
+    if provider_request_failed:
+        return "PROVIDER_REQUEST_FAILED"
     return None
 
 
-def provider_error_message(code: str) -> str:
-    return {
+def provider_error_message(code: str, exc: BaseException | None = None) -> str:
+    message = {
         "API_KEY_QUOTA_EXCEEDED": "Your selected AI API key has reached its usage limit. Open Settings and add or select another API key, then try again.",
         "API_KEY_INVALID": "Your AI API key was rejected. Open Settings and replace it with a valid key, then try again.",
         "API_KEY_ACCESS_DENIED": "This AI API key does not have access to the selected model. Check your key and model in Settings.",
-        "API_RATE_LIMITED": "The AI provider is temporarily rate-limiting requests. Wait a moment and retry, or switch to another key in Settings.",
-        "PROVIDER_UNAVAILABLE": "The AI provider interrupted the response. Try again in a moment.",
+        "API_RATE_LIMITED": "The provider reported a request or usage limit. Wait before retrying. If it persists, check your provider quota and the key selected in Settings.",
+        "MODEL_UNAVAILABLE": "The selected model is unavailable. Choose an available model in Settings and retry.",
+        "PROVIDER_REQUEST_FAILED": "The provider could not process this request. Retry with a shorter request or check the selected model in Settings.",
+        "PROVIDER_UNAVAILABLE": "The AI provider could not finish the request. Wait a moment and retry.",
         "GROQ_STRUCTURED_OUTPUT_FAILED": "Groq could not complete a valid structured response. The response may have reached its output limit. Try again with a narrower request or choose another model in Settings.",
     }.get(code, "The AI provider could not complete the request. Check your API key and model in Settings, then try again.")
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        module = type(exc).__module__
+        provider = "Gemini" if module.startswith("google.genai.") else "Groq" if module.startswith("groq.") else None
+        if provider:
+            status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            label = f"{provider} (HTTP {status})" if isinstance(status, int) and 400 <= status <= 599 else provider
+            return f"{label} · {message}"
+        exc = exc.__cause__ or exc.__context__
+    return message
 
 
 def is_provider_quota_error(exc: BaseException) -> bool:

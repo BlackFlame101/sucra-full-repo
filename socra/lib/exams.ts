@@ -42,6 +42,7 @@ export interface ExamResult {
 }
 
 export interface CourseExam {
+  recovery?: { number: number; original: ExamQuestion["exercise_type"]; formats: ExamQuestion["exercise_type"][] }
   id: string
   status: "preparing" | "preparation_failed" | "in_progress" | "grading" | "grading_failed" | "completed"
   question_count?: number

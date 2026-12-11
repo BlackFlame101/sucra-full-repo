@@ -55,7 +55,7 @@ def get_exam_job_exam(exam_id: str) -> dict[str, Any] | None:
 
 
 def get_exam_slots(job_id: str) -> list[dict[str, Any]]:
-    return get_supabase().table("exercises").select("exam_slot,prompt").eq(
+    return get_supabase().table("exercises").select("exam_slot,prompt,concept,expected_answer").eq(
         "exam_job_id", job_id,
     ).eq("verification_status", "verified").execute().data or []
 

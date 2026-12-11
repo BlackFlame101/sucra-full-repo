@@ -1,9 +1,10 @@
 "use client"
 
+import { ProviderNotice, isProviderIssue } from "@/components/ProviderNotice"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { ArrowLeft, ArrowRight, BookOpen, Bookmark, CheckCircle2, ClipboardCheck, LoaderCircle, Settings, SkipForward, TriangleAlert } from "lucide-react"
+import { ArrowLeft, ArrowRight, BookOpen, Bookmark, CheckCircle2, ClipboardCheck, LoaderCircle, SkipForward } from "lucide-react"
 import { PdfCitation } from "@/components/documents/PdfCitation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -106,6 +107,7 @@ export default function MixedExamPage() {
   const [initializing, setInitializing] = useState(true)
   const [busy, setBusy] = useState(false)
   const [busyMessage, setBusyMessage] = useState("")
+  const [recoveryMessage, setRecoveryMessage] = useState("")
   const [error, setError] = useState("")
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sessionSavedToLibrary, setSessionSavedToLibrary] = useState(false)
@@ -114,6 +116,7 @@ export default function MixedExamPage() {
   const [language, setLanguage] = useState<"fr" | "en">("fr")
 
   const questions = exam?.questions ?? []
+  const recommendedFormat = exam?.recovery?.formats[0]
   const currentQuestion = questions[currentIndex]
   const isCodeCompletion = currentQuestion?.exercise_type === "code" && currentQuestion.code_task_mode === "completion"
   const completedResults = useMemo(() => exam?.results ?? [], [exam?.results])
@@ -237,20 +240,27 @@ export default function MixedExamPage() {
     if (!response.ok) throw new Error("Could not save the response language.")
   }
 
-  const startExam = async () => {
+  const startExam = async (replacement?: ExamQuestion["exercise_type"]) => {
     if (actionPending.current) return
     actionPending.current = true
     setBusy(true)
-    setBusyMessage("Queuing your exam")
+    const label = EXAM_QUESTION_TYPES.find(type => type.id === replacement)?.label
+    const recovery = exam?.recovery
+    const requestMessage = recovery
+      ? `Retrying question ${recovery.number} with ${label ?? "the original format"}`
+      : "Queuing your exam"
+    setBusyMessage(requestMessage)
+    setRecoveryMessage("")
     setError("")
     try {
-      await saveLanguage(language)
+      if (!exam) await saveLanguage(language)
       const response = await fetch("/api/exams/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           course_id: courseId,
           session_id: sessionId,
+          replacement_format: replacement,
           topic: topic.trim(),
           question_count: questionCount,
           exercise_types: selectedTypes,
@@ -262,6 +272,7 @@ export default function MixedExamPage() {
       const payload = await response.json()
       if (!response.ok) throw new Error(errorDetail(payload, "Could not build a verified exam."))
       const started = payload as CourseExam
+      if (recovery) setRecoveryMessage(requestMessage)
       setExam(started)
       setCurrentIndex(0)
     } catch (cause) {
@@ -453,12 +464,7 @@ export default function MixedExamPage() {
         </Select>
       </div>
 
-      {error.startsWith("API_") ? (
-        <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground">
-          <div className="flex items-start gap-3"><TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" /><div><p className="font-semibold">{error.startsWith("API_KEY_QUOTA_EXCEEDED:") ? "AI API key usage limit reached" : error.startsWith("API_KEY_INVALID:") ? "AI API key was rejected" : error.startsWith("API_RATE_LIMITED:") ? "AI provider is rate-limiting requests" : "AI API key access problem"}</p><p className="mt-1 text-muted-foreground">{error.slice(error.indexOf(":") + 1).trim()}</p></div></div>
-          <Button size="sm" onClick={() => setSettingsOpen(true)}><Settings className="mr-2 h-4 w-4" />Open Settings</Button>
-        </div>
-      ) : error && <div role="alert" className="mb-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
+      {error && <ProviderNotice message={error} />}
       {busy && busyMessage && <ExamProgress message={busyMessage} />}
       {exam && missingQuestionTypes.length > 0 && (
         <div role="status" className="mb-6 rounded-xl border border-secondary/30 bg-secondary/5 p-4 text-sm text-muted-foreground">
@@ -545,20 +551,32 @@ export default function MixedExamPage() {
             <BookOpen className="mt-0.5 h-4 w-4 shrink-0" />
             <p>Larger exams can take longer to prepare because Socra verifies each question separately. You’ll see explanations and citations after submitting all your answers. Hints and solutions stay hidden during the exam.</p>
           </div>
-          <Button className="mt-6 gap-2" onClick={startExam} disabled={busy || !settingsLoaded || selectedTypes.length === 0 || selectedTypes.length > questionCount}>
+          <Button className="mt-6 gap-2" onClick={() => void startExam()} disabled={busy || !settingsLoaded || selectedTypes.length === 0 || selectedTypes.length > questionCount}>
             {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}
             {busy ? "Building and verifying your exam…" : "Create my exam"}
           </Button>
         </section>
       ) : exam.status === "preparing" || exam.status === "grading" ? (
-        <ExamProgress message={exam.status === "preparing" ? "Verifying exam questions" : "Grading saved answers"} counts={exam.progress} />
+        <ExamProgress message={exam.status === "preparing" ? recoveryMessage || "Verifying exam questions" : "Grading saved answers"} counts={exam.progress} />
       ) : exam.status === "preparation_failed" || exam.status === "grading_failed" ? (
         <section className="space-y-3 rounded-2xl border border-border/60 bg-card/40 p-5">
-          <p role="alert">{exam.error || "The exam could not finish. Retry to continue."}</p>
+          <ProviderNotice stage={exam.status === "grading_failed" ? "Exam grading" : "Exam generation"} message={exam.error || "The exam could not finish. Retry to continue."} />
           <p className="text-sm text-muted-foreground">{exam.progress?.completed ?? 0} of {exam.progress?.total ?? exam.question_count} completed.</p>
-          <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)}>Open Settings</Button>
+          {exam.recovery && <fieldset disabled={busy || !settingsLoaded} className="space-y-2">
+            <legend className="font-medium">Finish question {exam.recovery.number} in another format</legend>
+            <p className="text-sm text-muted-foreground">Your completed questions are saved. Choose a format for the remaining question.</p>
+            <div className="flex flex-wrap gap-2">
+              {recommendedFormat && <Button type="button" onClick={() => void startExam(recommendedFormat)}>
+                Let Socra choose ({EXAM_QUESTION_TYPES.find(type => type.id === recommendedFormat)?.label})
+              </Button>}
+              {exam.recovery.formats.map(format => <Button key={format} variant="outline" onClick={() => void startExam(format)}>
+                {EXAM_QUESTION_TYPES.find(type => type.id === format)?.label}
+              </Button>)}
+            </div>
+          </fieldset>}
+          {!isProviderIssue(exam.error?.split(":", 1)[0]) && <Button type="button" variant="outline" onClick={() => setSettingsOpen(true)}>Open Settings</Button>}
           <Button disabled={busy || !settingsLoaded} onClick={() => void (exam.status === "preparation_failed" ? startExam() : submitExam())}>
-            {exam.status === "preparation_failed" ? "Retry exam preparation" : "Retry grading"}
+            {exam.recovery ? "Retry original format" : exam.status === "preparation_failed" ? "Retry exam preparation" : "Retry grading"}
           </Button>
         </section>
       ) : exam.status === "completed" ? (
@@ -659,7 +677,6 @@ export default function MixedExamPage() {
             <div className="h-full rounded-full bg-secondary transition-all" style={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }} />
           </div>
 
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{currentQuestion.concept}</p>
           <h2 className="mt-2 text-xl font-medium leading-relaxed sm:text-2xl">{currentQuestion.prompt}</h2>
 
           <div className="mt-7 space-y-3">

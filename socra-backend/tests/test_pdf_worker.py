@@ -235,7 +235,8 @@ class UploadCleanupTests(unittest.TestCase):
         documents.select.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = SimpleNamespace(data=[{"id": "finished"}])
         with patch("worker.get_supabase", return_value=db):
             remove_abandoned_uploads()
-        db.storage.from_.return_value.remove.assert_called_once_with(["pending.pdf"])
+        self.assertEqual([c.args[0] for c in db.storage.from_.call_args_list], ["course-originals", "documents"])
+        self.assertEqual([c.args[0] for c in db.storage.from_.return_value.remove.call_args_list], [["pending.pdf.original"], ["pending.pdf"]])
         self.assertEqual(uploads.delete.call_count, 2)
 
 
@@ -249,9 +250,9 @@ class UploadCleanupTests(unittest.TestCase):
             SimpleNamespace(data=[{"id": "still-in-use"}]), SimpleNamespace(data=[]), SimpleNamespace(data=[]),
         ]
         remove = client.storage.from_.return_value.remove
-        remove.side_effect = [RuntimeError("Storage temporarily unavailable"), None]
+        remove.side_effect = [None, RuntimeError("Storage temporarily unavailable"), None, None]
         with patch("worker.get_supabase", return_value=client):
             remove_deleted_pdf_objects()
-        self.assertEqual([call.args[0] for call in remove.call_args_list], [["retry.pdf"], ["removed.pdf"]])
+        self.assertEqual([call.args[0] for call in remove.call_args_list], [["retry.pdf.original"], ["retry.pdf"], ["removed.pdf.original"], ["removed.pdf"]])
         deleted = tombstones.delete.return_value.eq.call_args_list
         self.assertEqual([call.args[1] for call in deleted], ["retained.pdf", "removed.pdf"])

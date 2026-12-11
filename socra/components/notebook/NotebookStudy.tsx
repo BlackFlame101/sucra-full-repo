@@ -1,5 +1,6 @@
 "use client"
 
+import { ProviderNotice, isProviderIssue } from "@/components/ProviderNotice"
 import Link from "next/link"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
@@ -225,8 +226,9 @@ function NotebookThread({ note, workspace, thread, tab, onApplied, selectionRequ
 
   const status = chat.error?.message || error || (pending ? "Saving note…" : history === "loading" ? "Loading inquiry…" :
     history === "error" ? "Inquiry history unavailable." : !idle ? chat.progress || "Waiting for Socra…" : "")
+  const providerCode = (chat.error as (Error & { code?: string }) | null)?.code
   const feedback = <>
-    {status && <p role={chat.error || error || history === "error" ? "alert" : "status"} className="text-xs text-muted-foreground">{status}</p>}
+    {status && isProviderIssue(providerCode) ? <ProviderNotice code={providerCode} message={status} /> : status && <p role={chat.error || error || history === "error" ? "alert" : "status"} className="text-xs text-muted-foreground">{status}</p>}
     {history === "error" && <Button size="sm" variant="outline" onClick={() => {
       setHistory("loading")
       setHistoryRevision((value) => value + 1)

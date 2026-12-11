@@ -1,8 +1,9 @@
 "use client"
 
+import { ProviderNotice, isProviderIssue } from "@/components/ProviderNotice"
 import { useEffect, useState, useCallback, useMemo, useRef, lazy, Suspense } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
-import { Menu, TriangleAlert, Settings } from "lucide-react"
+import { Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Sidebar } from "@/components/layout/Sidebar"
@@ -167,14 +168,11 @@ export default function InquiryPage() {
 
   const handleChatError = useCallback((err: Error) => {
     const code = (err as Error & { code?: string }).code
-    if (code?.startsWith("API_")) {
+    if (code && isProviderIssue(code)) {
       setApiKeyIssue({ code, message: err.message })
       return
     }
-    if (code === "GROQ_STRUCTURED_OUTPUT_FAILED") {
-      toast.error("Groq could not complete a valid answer", { description: err.message })
-      return
-    }
+    setApiKeyIssue(null)
     toast.error("Tutor backend error", { description: err.message })
   }, [])
 
@@ -612,15 +610,7 @@ export default function InquiryPage() {
 
       {/* Center Chat Panel */}
       <section aria-label="Inquiry chat" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {apiKeyIssue && (
-          <div role="alert" className="mx-4 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-foreground sm:mx-6">
-            <div className="flex items-start gap-3">
-              <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-              <div><p className="font-semibold">{apiKeyIssue.code === "API_KEY_QUOTA_EXCEEDED" ? "AI API key usage limit reached" : apiKeyIssue.code === "API_KEY_INVALID" ? "AI API key was rejected" : apiKeyIssue.code === "API_RATE_LIMITED" ? "AI provider is rate-limiting requests" : "AI API key access problem"}</p><p className="mt-1 text-muted-foreground">{apiKeyIssue.message}</p></div>
-            </div>
-            <Button size="sm" onClick={() => setSettingsOpen(true)}><Settings className="mr-2 h-4 w-4" />Open Settings</Button>
-          </div>
-        )}
+        {apiKeyIssue && status === "error" && <ProviderNotice {...apiKeyIssue} />}
         <Suspense fallback={<ChatPanelFallback />}>
           <ChatPanel
             sessionTitle={sessionTitle}
@@ -663,6 +653,8 @@ export default function InquiryPage() {
             onRevealSolution={handleRevealSolution}
             explanation={explanation}
             onDiscussExplanation={handleDiscussExplanation}
+            onContinueExercises={(text, documentId) =>
+              sendMessage({ text, mode: "explain", documentId, explainFormat: "full_document" })}
             onContinueCourse={(from, requestId, label) => {
               sendMessage({ text: label, mode: "explain", continuation: { from, requestId } })
             }}

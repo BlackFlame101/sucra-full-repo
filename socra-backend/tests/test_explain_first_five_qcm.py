@@ -49,7 +49,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_rejects_incomplete_or_ambiguous_sources(self):
         for page in (
-            FIRST_PAGE.replace("D. Dernier choix", "", 1),
+            FIRST_PAGE.replace("B. Une option", "", 1),
             FIRST_PAGE.replace("D. Dernier choix", "D. ", 1),
             FIRST_PAGE.replace("D. Dernier choix", "A. Dernier choix", 1),
             FIRST_PAGE.replace("C. Autre choix\nD. Dernier choix", "D. Dernier choix\nC. Autre choix", 1),
@@ -73,7 +73,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(requested_qcm_ordinals("Answer all 20 QCM questions."), ALL_QUESTIONS)
         self.assertEqual(requested_qcm_ordinals("Réponds à toutes les questions du QCM."), ALL_QUESTIONS)
         self.assertEqual(requested_qcm_ordinals("Résous Q11 à Q17 du QCM."), tuple(range(11, 18)))
-        self.assertFalse(requested_qcm_ordinals("Résous Q1 à Q21 du QCM."))
+        self.assertEqual(requested_qcm_ordinals("Résous Q1 à Q21 du QCM."), tuple(range(1, 22)))
 
 
 class RouteTests(unittest.IsolatedAsyncioTestCase):
@@ -100,7 +100,7 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
                     "language": dropdown, "explain_language_explicit": True,
                 })
                 self.assertEqual(result["qcm_status"], "unreviewed")
-                load.assert_awaited_once_with(DOCUMENT, "owner", ALL_QUESTIONS)
+                load.assert_awaited_once_with(DOCUMENT, "owner", None)
                 self.assertEqual(generate.await_args.kwargs["language"], expected)
 
     async def test_explain_graph_passes_owned_source_to_generation(self):

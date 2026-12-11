@@ -70,7 +70,7 @@ def _source_text(page: int, text: str, start: int, end: int) -> tuple[str, Sourc
 
 def build_qcm_inventory(
     pages: list[str], document_id: str, source_hash: str, index_version: str,
-    ordinals: tuple[int, ...] = FIRST_FIVE,
+    ordinals: tuple[int, ...] | None = FIRST_FIVE,
 ) -> QcmInventory:
     """Keep exact extracted substrings and zero-based offsets into each PDF page."""
     headings = [
@@ -78,10 +78,12 @@ def build_qcm_inventory(
         for page, text in enumerate(pages, 1)
         for match in _QUESTION.finditer(text)
     ]
-    if not ordinals or ordinals != tuple(range(ordinals[0], ordinals[-1] + 1)) or not set(ordinals).issubset(ALL_QUESTIONS):
-        raise QcmSourceError("La plage du QCM doit être comprise entre Q1 et Q20.")
+    if ordinals is None:
+        ordinals = tuple(number for _, number, _ in headings)
+    if not ordinals or ordinals[0] < 1 or ordinals != tuple(range(ordinals[0], ordinals[-1] + 1)):
+        raise QcmSourceError("La plage de questions demandée est invalide.")
     last = ordinals[-1]
-    prefix = ALL_QUESTIONS[:last]
+    prefix = tuple(range(1, last + 1))
     if (tuple(number for _, number, _ in headings if number in prefix) != prefix
             or tuple(number for _, number, _ in headings[:last]) != prefix):
         raise QcmSourceError(f"Des questions entre Q1 et Q{last} sont manquantes, dupliquées ou hors ordre.")
@@ -105,14 +107,14 @@ def build_qcm_inventory(
                 raise QcmSourceError(f"Le dernier choix de Q{number} pourrait continuer sur la page suivante.")
         end = following[2].start() if following and following[0] == page else len(text)
         options = list(_OPTION.finditer(text, heading.end(), end))
-        if tuple(option["key"] for option in options) != ("A", "B", "C", "D"):
-            raise QcmSourceError(f"Les choix A à D de Q{number} sont incomplets, dupliqués ou hors ordre.")
+        if not 2 <= len(options) <= 6 or tuple(option["key"] for option in options) != tuple("ABCDEF"[:len(options)]):
+            raise QcmSourceError(f"Les choix de Q{number} sont incomplets, dupliqués ou hors ordre.")
         question, question_span = _source_text(page, text, heading.end(), options[0].start())
         if not question:
             raise QcmSourceError(f"Le texte de Q{number} est manquant.")
         choices = []
         for option_index, option in enumerate(options):
-            option_end = options[option_index + 1].start() if option_index < 3 else end
+            option_end = options[option_index + 1].start() if option_index + 1 < len(options) else end
             choice, span = _source_text(page, text, option.end(), option_end)
             if not choice or re.search(r"\n[ \t]*\n", choice):
                 raise QcmSourceError(f"Le choix {option['key']} de Q{number} est manquant ou ambigu.")

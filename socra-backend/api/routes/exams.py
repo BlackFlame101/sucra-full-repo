@@ -13,6 +13,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 
 from api.security import consume_study_quota
+from config import get_settings
 from db.exams import (
     count_exam_slots,
     get_course_exams,
@@ -124,6 +125,7 @@ def _require_complete_answers(
 
 
 class ExamStartRequest(BaseModel):
+    replacement_format: Literal["auto", "short_answer", "multiple_choice", "numerical", "code", "sql"] | None = None
     course_id: UUID
     session_id: UUID
     topic: str = Field(default="", max_length=300)
@@ -268,7 +270,13 @@ def _public_exam(exam: dict[str, Any], exercises: list[dict[str, Any]]) -> dict[
 async def _exam_response(exam: dict[str, Any]) -> dict[str, Any]:
     if exam["status"] in ("preparing", "preparation_failed"):
         count = await asyncio.to_thread(count_exam_slots, str(exam["id"]))
-        return _public_exam({**exam, "validated_count": count}, [])
+        result = _public_exam({**exam, "validated_count": count}, [])
+        if exam["status"] == "preparation_failed" and count == exam["question_count"] - 1:
+            formats = await rpc("exam_recovery_choices", {"target_exam": str(exam["id"]), "owner_id": str(exam["user_id"])})
+            if formats:
+                result["recovery"] = {"number": formats[0]["slot"] + 1, "original": formats[0]["original_type"],
+                                      "formats": [item["replacement_type"] for item in formats]}
+        return result
     exercises = await asyncio.to_thread(get_exam_exercises, exam) if exam["status"] in ("in_progress", "completed") else []
     return _public_exam(exam, exercises)
 
@@ -294,9 +302,22 @@ async def start_exam(
 ) -> dict[str, Any]:
     user_id = await asyncio.to_thread(_user_id_from_header, authorization)
     course_id, session_id = str(request.course_id), str(request.session_id)
-    plan = request.model_dump(exclude={"api_key", "course_id", "session_id"})
+    plan = request.model_dump(exclude={"api_key", "course_id", "session_id", "replacement_format"})
     plan["topic"] = request.topic.strip()
+    plan["exam_queue"] = get_settings().exam_queue
     existing = await asyncio.to_thread(get_exam_for_session, session_id=session_id, user_id=user_id)
+    if request.replacement_format:
+        if not existing or existing["course_id"] != course_id or existing["status"] != "preparation_failed":
+            raise HTTPException(status_code=409, detail="Refresh the exam to see its current progress.")
+        await _require_exam_quota(user_id, "exam_generation")
+        resumed = await rpc("resume_exam_with_format", {
+            "target_exam": str(existing["id"]), "owner_id": user_id, "choice": request.replacement_format,
+            "provider_name": request.provider, "model_name": request.model, "credential": _job_key(request.api_key, session_id),
+        })
+        if not resumed:
+            raise HTTPException(status_code=409, detail="This format is no longer available. Refresh the exam.")
+        response.status_code = 202
+        return await _exam_response({**existing, "status": "preparing", "preparation_error": None})
     if existing and existing["course_id"] == course_id and existing["status"] != "preparation_failed":
         if existing["status"] == "preparing":
             response.status_code = 202
@@ -370,7 +391,7 @@ async def submit_exam(
     await _require_exam_quota(user_id, "exam_grading")
     status = await rpc("queue_exam_grading", {
         "exam": str(exam_id), "owner": user_id, "expected_answers": answers,
-        "model_options": request.model_dump(exclude={"api_key"}),
+        "model_options": {**request.model_dump(exclude={"api_key"}), "exam_queue": get_settings().exam_queue},
         "credential": _job_key(request.api_key, str(exam["session_id"])),
     })
     if status not in ("grading", "completed"):

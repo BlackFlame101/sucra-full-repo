@@ -200,6 +200,7 @@ class ExplainBudgetTests(unittest.TestCase):
 class Phase2ExplainTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict(explicateur.os.environ, {
+            "EXPLAIN_INTENT_PLANS": "0",
             "EXPLAIN_TASK_MODES": "1", "EXPLAIN_DOCUMENT_INVENTORY": "1",
             "EXPLAIN_FULL_DOCUMENT": "1", "EXPLAIN_COVERAGE_CHECK": "0",
         }))

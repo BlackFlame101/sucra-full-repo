@@ -18,7 +18,7 @@ export async function GET(
 
   const { data: course, error } = await supabase
     .from("courses")
-    .select("documents(id, filename, content_hash, summary_status, index_status, index_stage, summary_stage, processing_error)")
+    .select("documents(id, filename, content_hash, summary_status, index_status, index_stage, summary_stage, processing_error, summary_error)")
     .eq("id", courseId)
     .eq("user_id", user.id)
     .order("created_at", { referencedTable: "documents", ascending: false })
@@ -78,6 +78,8 @@ export async function GET(
       filename: document.filename,
       status: document.summary_status,
       indexStatus: document.index_status,
+      indexError: document.processing_error,
+      summaryError: document.summary_error,
       ocrRequired: /^(Scanned PDF[.]|OCR)/.test(document.processing_error ?? ""),
       processing: isPdfProcessing(document),
       summary: currentSummaries.find(

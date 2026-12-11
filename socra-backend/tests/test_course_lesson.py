@@ -100,7 +100,8 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         pages = [f"Topic {i}\n{SOURCE}" for i in range(1, 33)]
         request = resolve_explain_request("Fully explain this PDF.")
         outline = lesson_outline(DOC, pages, [], request)
-        self.assertEqual([topic.group for topic in outline], [1, 2, 3, 4])
+        self.assertEqual(list(dict.fromkeys(topic.group for topic in outline)), [1, 2, 3, 4])
+        self.assertLessEqual(max(len(topic.pages) for topic in outline), 4)
         self.assertEqual([page for topic in outline for page in topic.pages], list(range(1, 33)))
 
     @unittest.skipUnless(os.getenv("SOCRA_CHAPTER5_FIXTURE"), "Provide the local Chapter 5 PDF")
@@ -447,7 +448,7 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
                          ("solve", "exercises", "solutions"))
 
     def test_solutions_outline_uses_exercise_inventory(self):
-        pages = [f"Exercice {index} : Tâche {index}\n{SOURCE}" for index in range(1, 7)]
+        pages = [f"Exercice {index} : Programme {index}\n{SOURCE}" for index in range(1, 7)]
         request = resolve_explain_request("Résous ce TP", format_override="full_document")
         topics = lesson_outline(DOC, pages, MAP, request)
         self.assertEqual([topic.title for topic in topics], [f"Exercice {index}" for index in range(1, 7)])
@@ -498,6 +499,17 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         accepted, issues = _validate(response([draft]), targets, indexed, "solutions", "French", set())
         self.assertEqual(issues, [])
         self.assertEqual(accepted["ex6"][0].count("```python"), 1)
+
+    def test_numbered_constants_do_not_count_as_computed_outputs(self):
+        topic = Topic("ex5", "Exercice 5", (13,), 1)
+        outputs = "\n".join(f"{n}. Calculate statistic {n}." for n in range(1, 7))
+        indexed = {13: "Écrire ex5_football.py qui affiche :\n" + outputs}
+        code = "\n".join(f'print("{n}. Result", 0)' for n in range(1, 7))
+        draft = {"id": "ex5", "body": BODY, "citations": [],
+                 "code_blocks": [{"label": "ex5_football.py", "language": "python", "code": code}]}
+        accepted, issues = _validate(response([draft]), [topic], indexed, "solutions", "French", set())
+        self.assertEqual(accepted, {})
+        self.assertEqual(issues, ["ex5:missing_script_outputs:1,2,3,4,5,6"])
 
     def test_rdd_script_request_rejects_launch_command_without_implementation(self):
         target = [Topic("ex2", "Exercice 2", (9,), 1)]
@@ -564,7 +576,7 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(issues, ["ex1:unexpected_link"])
 
     async def test_six_exercise_tp_offline_solutions(self):
-        pages = [f"Exercice {index} : Tâche {index}\n{SOURCE}" for index in range(1, 7)]
+        pages = [f"Exercice {index} : Programme {index}\n{SOURCE}" for index in range(1, 7)]
         indexed = dict(enumerate(pages, 1))
         request = resolve_explain_request("Résous ce TP", format_override="full_document")
         topics = lesson_outline(DOC, pages, [], request)
@@ -616,7 +628,7 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(incomplete.missing, ("Exercice 4",))
 
     async def test_single_exercise_generation_filters_the_inventory(self):
-        pages = [f"Exercice {index} : Tâche {index}\n{SOURCE}" for index in range(1, 7)]
+        pages = [f"Exercice {index} : Programme {index}\n{SOURCE}" for index in range(1, 7)]
         indexed = dict(enumerate(pages, 1))
         prompt = "Résous l'exercice 1"
         exercise_numbers = explicateur._requested_exercise_numbers(prompt, multilingual=True)
@@ -641,7 +653,7 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["id"] for item in packet["targets"]], ["ex1"])
 
     async def test_repair_server_error_retains_initial_valid_sections(self):
-        pages = [f"Exercice {index} : Tâche {index}\n{SOURCE}" for index in range(1, 3)]
+        pages = [f"Exercice {index} : Programme {index}\n{SOURCE}" for index in range(1, 3)]
         indexed = dict(enumerate(pages, 1))
         request = resolve_explain_request(
             "Résous les exercices 1 et 2", exercise_numbers=["1", "2"], explicit_exercise=True,
@@ -673,7 +685,7 @@ class LessonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(llm.bind.return_value.ainvoke.await_count, 2)
 
     async def test_full_document_solve_reaches_lesson_generator(self):
-        pages = [f"Exercice {index} : Tâche {index}\n{SOURCE}" for index in range(1, 7)]
+        pages = [f"Exercice {index} : Programme {index}\n{SOURCE}" for index in range(1, 7)]
         chunks = [{"id": f"c{index}", "page_number": index, "content": page} for index, page in enumerate(pages, 1)]
         lesson = SimpleNamespace(markdown="# Corrigé", status="unreviewed", attempts=1, missing=())
         with (

@@ -13,7 +13,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from agents.metrics import structured_failure
-from agents.llm import get_chat_llm
+from agents.llm import get_chat_llm, provider_error_code
 from agents.structured_output import parse_json_object
 from db import diagnostics as diag_db
 from graph.state import DiagnosticReport, SocraState
@@ -100,6 +100,8 @@ async def run_diagnostiqueur(state: SocraState) -> SocraState:
         used_fallback = True
         report = _fallback_report(topic, f"invalid-model-output: {exc}")
     except Exception as exc:  # pragma: no cover - defensive
+        if provider_error_code(exc):
+            raise
         used_fallback = True
         logger.warning("diagnostic_model_failed error_type=%s", type(exc).__name__)
         report = _fallback_report(topic, f"llm-error: {exc}")

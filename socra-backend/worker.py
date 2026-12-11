@@ -14,7 +14,7 @@ from shutil import which
 from time import monotonic
 
 from agents.course_summarizer import summarize_document
-from agents.llm import provider_error_code
+from agents.llm import provider_error_code, provider_error_message
 from config import get_settings
 from db.job_credentials import decrypt_key
 from db.jobs import claim_job, job_rpc
@@ -212,9 +212,7 @@ async def process_job(job: dict) -> None:
         key_error = provider_code in {"API_KEY_INVALID", "API_KEY_ACCESS_DENIED"}
         message = (
             str(exc) if invalid else
-            "The Gemini key was rejected. Check Settings, then retry." if key_error else
-            "Gemini is limiting requests. Check the key quota or wait before retrying."
-            if provider_code in {"API_KEY_QUOTA_EXCEEDED", "API_RATE_LIMITED"} else
+            f"{provider_code}: Gemini · {provider_error_message(provider_code)}" if provider_code else
             "Processing could not finish. Retry when the service is available."
         )
         await job_rpc(job, "fail_pdf_job", message=message, terminal=invalid or key_error)

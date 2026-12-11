@@ -43,7 +43,7 @@ function formatFileSize(bytes: number): string {
 }
 
 function validateFile(file: File): string | null {
-  if (!/\.(pdf|docx|pptx|png|jpe?g|webp)$/i.test(file.name)) return "Choose a PDF, Word document, PowerPoint, or image."
+  if (!/\.(pdf|docx|pptx|csv|xlsx|png|jpe?g|webp)$/i.test(file.name)) return "Choose a PDF, Word document, PowerPoint, CSV, Excel workbook, or image."
   if (file.size < 1) return "Choose a file that is not empty."
   if (file.size > MAX_PDF_BYTES) return "This file exceeds the file size limit."
   return null
@@ -191,15 +191,15 @@ export function UploadModal({
                 <Upload className="h-5 w-5 text-muted-foreground" />
               </div>
               <p className="font-serif text-sm italic text-muted-foreground mb-1">
-                Drop PDFs, Word documents, slides, or images here
+                Drop PDFs, Word documents, slides, CSV, Excel workbooks, or images here
               </p>
               <p className="text-xs text-muted-foreground/60 uppercase tracking-wider">
-                Word, PowerPoint, and images are imported as searchable PDFs.
+                CSV and XLSX datasets can accompany an assignment. Maximum dataset size: 4 MiB.
               </p>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp"
+                accept=".pdf,.docx,.pptx,.csv,.xlsx,.png,.jpg,.jpeg,.webp"
                 multiple
                 onChange={handleInputChange}
                 className="hidden"

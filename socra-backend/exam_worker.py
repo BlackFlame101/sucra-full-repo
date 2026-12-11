@@ -15,6 +15,7 @@ from api.routes.exams import _candidate_scopes, _schedule_question_types
 from db.diagnostics import get_language_for_session
 from db.exams import get_exam_exercises, get_exam_job_exam, get_exam_slots
 from db.jobs import job_rpc, rpc
+from config import get_settings
 from db.profiles import get_profile
 from rag.retriever import get_current_course_sections, request_id, retrieval_scope
 
@@ -28,6 +29,34 @@ QUESTION_LABELS = {
 
 class JobLost(Exception):
     pass
+
+
+class ExamCoverageError(ValueError):
+    pass
+
+
+SKILLS = {
+    "beginner": ("Identify a core concept", "Recognize a correct example", "Perform one straightforward step"),
+    "intermediate": ("Apply a rule to a concrete case", "Predict the outcome given explicit inputs",
+                     "Distinguish two plausible choices using course evidence"),
+    "advanced": ("Diagnose a failure from evidence", "Evaluate a trade-off under stated constraints",
+                 "Reason through an edge case combining course concepts"),
+}
+
+
+def plan_exam(exam: dict, options: dict, sections: list[dict]) -> list[dict]:
+    count = exam["question_count"]
+    kinds = _schedule_question_types(count, options["exercise_types"])
+    skills = SKILLS[options["difficulty"]]
+    plan = []
+    type_count = len(options["exercise_types"])
+    for i, kind in enumerate(kinds):
+        section = i * (len(sections) - 1) // (count - 1) if len(sections) > count else i
+        # Rotate the skill on each appearance of a format, including three-format exams.
+        skill = skills[(i % type_count + i // type_count) % len(skills)]
+        plan.append({"type": kind, "skill": skill, "generator_revision": "skill-plan-v1",
+                     "scopes": _candidate_scopes(exam["topic"], sections, section + 1, kind)})
+    return plan
 
 
 def generation_concurrency() -> int:
@@ -58,6 +87,9 @@ async def generate_slot(job: dict, exam: dict, slot: int, slot_plan: dict, key: 
             if kind == "numerical":
                 prompt += " Include any necessary unit in the question."
             state = {
+                "exam_skill": slot_plan.get("skill") or SKILLS[options["difficulty"]][slot % 3],
+                "exam_peers": [{field: str(row.get(field) or "")[:500] for field in ("concept", "prompt", "expected_answer")}
+                               for row in saved.values()],
                 "student_message": prompt, "course_search_query": scope, "requested_exercise_type": kind,
                 "session_id": exam["session_id"], "course_id": exam["course_id"], "user_id": exam["user_id"],
                 "requested_difficulty": options["difficulty"], "language": options["language"],
@@ -73,6 +105,10 @@ async def generate_slot(job: dict, exam: dict, slot: int, slot_plan: dict, key: 
             async with write_lock:
                 if _is_duplicate_question(question["prompt"], [row["prompt"] for row in saved.values()]):
                     continue
+                if any(_is_duplicate_question(question.get("concept", ""), [row.get("concept") or ""])
+                       and _is_duplicate_question(question.get("expected_answer", ""), [row.get("expected_answer") or ""])
+                       for row in saved.values()):
+                    continue
                 status = await job_rpc(job, "save_exam_slot", slot=slot, question=question)
                 if status == "stale":
                     raise JobLost
@@ -83,6 +119,13 @@ async def generate_slot(job: dict, exam: dict, slot: int, slot_plan: dict, key: 
                     return
                 if status != "duplicate":
                     raise ValueError("Exam question did not match its planned slot.")
+        if kind == "code":
+            message = ("Impossible de vérifier assez d’exercices de code distincts. Essayez moins de questions, "
+                       "un autre type ou un document avec davantage d’exemples de code."
+                       if options["language"] == "fr" else
+                       "Could not verify enough distinct code exercises. Try fewer questions, another question type, "
+                       "or material with more code examples.")
+            raise ExamCoverageError(message)
         raise ValueError("Could not verify a distinct question for a planned slot.")
 
 
@@ -91,10 +134,7 @@ async def prepare_exam(job: dict, exam: dict, key: str | None) -> None:
     plan = options.get("slots")
     if not plan:
         sections = await get_current_course_sections(exam["course_id"]) if not exam["topic"] else []
-        plan = [
-            {"type": kind, "scopes": _candidate_scopes(exam["topic"], sections, slot + 1, kind)}
-            for slot, kind in enumerate(_schedule_question_types(exam["question_count"], options["exercise_types"]))
-        ]
+        plan = plan_exam(exam, options, sections)
         await require_job(job, "save_exam_plan", slot_plan=plan)
     saved = {row["exam_slot"]: row for row in await asyncio.to_thread(get_exam_slots, job["id"])}
     lock, slots = asyncio.Lock(), asyncio.Semaphore(generation_concurrency())
@@ -165,7 +205,7 @@ async def process_exam_job(job: dict, decrypt_key: Callable[[str | None, str], s
         pass
     except Exception as exc:
         code = provider_error_code(exc)
-        message = provider_error_message(code) if code else (
+        message = f"{code}: {provider_error_message(code, exc)}" if code else str(exc) if isinstance(exc, ExamCoverageError) else (
             "Could not verify all requested questions. Retry to continue from the saved questions."
             if job["kind"] == "generation" else "Grading was interrupted. Retry to continue from saved results."
         )
@@ -179,9 +219,11 @@ async def process_exam_job(job: dict, decrypt_key: Callable[[str | None, str], s
 
 
 async def consume_exam_jobs(kind: str, decrypt_key: Callable[[str | None, str], str | None]) -> None:
+    queue = get_settings().exam_queue
+    logger.info("exam_worker_listening kind=%s queue=%s", kind, queue or "shared")
     while True:
         try:
-            rows = await rpc("claim_exam_job", {"job_kind": kind})
+            rows = await rpc("claim_exam_job_for_queue", {"job_kind": kind, "queue_name": queue})
             if rows:
                 await process_exam_job(rows[0], decrypt_key)
             else:

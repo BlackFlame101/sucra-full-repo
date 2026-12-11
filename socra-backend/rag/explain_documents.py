@@ -87,7 +87,7 @@ async def load_explain_course_map(document: dict) -> list[dict]:
         return []
 
 
-async def load_qcm_inventory(document: dict, owner_id: str, ordinals: tuple[int, ...]) -> QcmInventory:
+async def load_qcm_inventory(document: dict, owner_id: str, ordinals: tuple[int, ...] | None) -> QcmInventory:
     pages = await load_owned_explain_pages(document, owner_id)
     return build_qcm_inventory(pages, str(document["id"]), document["content_hash"], document["index_config"], ordinals)
 
@@ -176,16 +176,25 @@ def resolve_explain_sources(documents: list[dict], topic: str, explicit_id: str 
             raise ExplainSourceError("Plusieurs PDF ont le même nom. Choisissez le document par son identifiant.")
         return found
 
-    tasks = named_in(task_text)
+    def dataset(doc):
+        return doc["filename"].casefold().endswith((".csv", ".xlsx"))
+
+    named = named_in(task_text)
+    assignment_named = [doc for doc in named if not dataset(doc)]
+    dataset_named = [doc for doc in named if dataset(doc)]
+    tasks = assignment_named or ([] if selected or any(not dataset(doc) for doc in documents) else dataset_named)
     if len(tasks) > 1 or (not tasks and re.search(r"\.pdf\b", task_text)):
         raise ExplainSourceError("Identifiez un seul PDF de travail indexé.")
     no_refs = bool(re.search(r"\b(?:sans (?:utiliser |consulter )?(?:d'autres |les )?(?:references?|autres pdf)|without (?:any )?references?)\b", text))
     refs = [] if no_refs or not reference_text else named_in(reference_text[0])
-    if reference_text and re.search(r"\.pdf\b", reference_text[0]) and not refs and not no_refs:
+    if reference_text and re.search(r"\.(?:pdf|csv|xlsx)\b", reference_text[0]) and not refs and not no_refs:
         raise ExplainSourceError("Le PDF de référence demandé est indisponible dans ce cours.")
     reference_ids = {str(doc["id"]) for doc in refs}
     if not tasks and not selected:
         candidates = [doc for doc in documents if str(doc["id"]) not in reference_ids]
+        assignments = [doc for doc in candidates if not dataset(doc)]
+        if len(assignments) == 1:
+            candidates = assignments
         if len(candidates) != 1:
             raise ExplainSourceError("Sélectionnez un seul PDF indexé ou indiquez son nom exact.")
         selected = candidates[0]

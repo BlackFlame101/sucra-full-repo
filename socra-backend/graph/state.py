@@ -104,6 +104,7 @@ class SocraState(TypedDict, total=False):
     qcm_status: Literal["unreviewed", "partial", "failed"]
     qcm_preview: Callable[[str], Awaitable[None]]
     course_lesson_text: str
+    remaining_exercises: dict
     course_lesson_status: Literal["unreviewed", "partial", "failed"]
     explain_source_manifest: dict[str, Any]
     explain_manifest_text: str
@@ -129,6 +130,8 @@ class SocraState(TypedDict, total=False):
     explain_evidence_chunk_ids: list[str]
     mode: Literal["socratic", "exercise", "explain", "correct"]
     for_exam: bool
+    exam_skill: str
+    exam_peers: list[dict[str, str]]
     course_search_query: str
     requested_exercise_type: str
     model_request_id: str

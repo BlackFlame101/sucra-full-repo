@@ -5,6 +5,8 @@ import test from "node:test"
 import ts from "typescript"
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf"
 
+import * as notebookExport from "../lib/notebook/export.mjs"
+
 const require = createRequire(import.meta.url)
 function load(path, dependencies = {}) {
   const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8")
@@ -12,7 +14,12 @@ function load(path, dependencies = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   })
   const exports = {}
-  new Function("exports", "require", outputText)(exports, (name) => dependencies[name] ?? require(name))
+  new Function("exports", "require", outputText)(exports, (name) => {
+    if (name in dependencies) return dependencies[name]
+    if (name === "@/lib/notebook/export.mjs") return notebookExport
+    if (name === "@/lib/notebook/export-formats") return load("lib/notebook/export-formats.ts")
+    return require(name)
+  })
   return exports
 }
 
